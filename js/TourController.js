@@ -56,7 +56,7 @@ function writeSoundPref(on) {
 }
 
 export class TourController {
-  constructor({ root, overlays, tour, data, assets, announce, getGlobe, onExit, onExploreGlobe }) {
+  constructor({ root, overlays, tour, data, assets, announce, getGlobe, onExit, onExploreGlobe, onLeaveRequest, onProgress, onComplete }) {
     this.root = root
     this.ov = overlays // {cards, banner, neoTag}
     this.tour = tour
@@ -66,6 +66,11 @@ export class TourController {
     this.getGlobe = getGlobe
     this.onExit = onExit
     this.onExploreGlobe = onExploreGlobe
+    // Early-exit guard and progress hooks (expedition runs only).
+    this.onLeaveRequest = onLeaveRequest
+    this.onProgress = onProgress
+    this.onComplete = onComplete
+    this.lastSaved = 0
     this.audio = new NeoAudio()
     this.hasAudio = tour.audio.size > 0
     this.soundOn = readSoundPref()
@@ -94,14 +99,31 @@ export class TourController {
   get active() { return !!this.run }
   get chapterId() { return this.run?.id ?? null }
   get missionId() { return this.run?.mission ?? null }
+  /** True while leaving would abandon Neo's expedition before its conclusion has played. */
+  get leavingEarly() {
+    if (!this.run || !this.expedition) return false
+    return !(this.run.id === 'outro' && this.clock?.ended && this.clock.time >= this.run.duration - 1e-3)
+  }
+  /** Snapshot for "Resume with Neo". */
+  get position() {
+    return this.run && this.clock ? { chapter: this.run.id, t: this.clock.time, withIntro: !!this.run.withIntro } : null
+  }
+
+  /** Visitor-initiated leave: confirm first when it would end the expedition early. */
+  leave(then) {
+    if (!this.run) return
+    const go = () => { this.exit({ silent: !!then }); then?.() }
+    if (this.leavingEarly && this.onLeaveRequest) this.onLeaveRequest(go)
+    else go()
+  }
 
   // ------------------------------------------------------------------ wiring
 
   _wire() {
     const q = this.q
     const on = (sel, fn) => q(sel)?.addEventListener('click', fn)
-    on('#tour-back', () => this.exit())
-    on('#hud-back', () => this.exit())
+    on('#tour-back', () => this.leave())
+    on('#hud-back', () => this.leave())
     on('#tour-play', () => this.togglePlay())
     on('#hud-play', () => this.togglePlay())
     on('#tour-prev', () => this.step(-1))
@@ -123,7 +145,7 @@ export class TourController {
       this._syncPlan()
     })
     on('#tour-end-next', () => this._endNext())
-    on('#tour-end-globe', () => { this.exit({ silent: true }); this.onExploreGlobe?.() })
+    on('#tour-end-globe', () => this.leave(() => this.onExploreGlobe?.()))
     on('#tour-end-replay', () => { this.seek(0, false); this.play() })
     const scrub = q('#tour-scrub')
     scrub.addEventListener('input', () => {
@@ -145,7 +167,7 @@ export class TourController {
     if (this.soundOn && this.hasAudio) this.audio.unlock(run.cues.find((c) => c.audio)?.audio.url)
     this.run = run
     this.cps = checkpoints(run)
-    this.expedition = expedition || this.expedition
+    this.expedition = expedition
     this.clock = new PlaybackClock(run.duration)
     this.clock.seek(at)
     this.inspect = null
@@ -154,6 +176,7 @@ export class TourController {
     this.lastCueId = null
     this.planVisible = false
     this.stageError = false
+    this.completed = false
     this.bubble = { text: '', shown: -1, mode: null }
     this._setAlert(null)
     this._renderChapter()
@@ -752,6 +775,10 @@ export class TourController {
 
     const end = q('#tour-end')
     const atEnd = clock.ended && t >= run.duration - 1e-3
+    if (this.expedition) {
+      if (atEnd && run.id === 'outro') { if (!this.completed) { this.completed = true; this.onComplete?.() } }
+      else if (force || performance.now() - this.lastSaved > 1000) { this.lastSaved = performance.now(); this.onProgress?.(this.position) }
+    }
     if (end.hidden === atEnd) {
       end.hidden = !atEnd
       if (atEnd) this._renderEnd()
@@ -793,14 +820,16 @@ export class TourController {
     const nextCh = next && this.tour.chapters.get(next)
     this.q('#tour-end-title').textContent = run.id === 'outro' ? 'Expedition complete' : `${run.title}: chapter record`
     const nb = this.q('#tour-end-next')
+    this.q('#tour-end-rush').hidden = run.id !== 'outro'
     if (run.id === 'outro') nb.hidden = true
     else {
       nb.hidden = false
       nb.textContent = next === 'outro' ? 'Finish the expedition ▶' : `Next rover: ${nextCh?.title ?? ''} ▶`
     }
     this.q('#tour-end-replay').textContent = run.id === 'outro' ? 'Hear the conclusion again' : 'Replay chapter'
-    this.q('#tour-end').querySelector('button:not([hidden])')?.focus({ preventScroll: true })
-    this.announce(`${this.q('#tour-end-title').textContent}. ${nb.hidden ? '' : nb.textContent.replace(' ▶', '') + ', or '}explore the globe.`)
+    this.q('#tour-end').querySelector('.tour-end-actions > :not([hidden])')?.focus({ preventScroll: true })
+    if (run.id === 'outro') this.announce('Expedition complete. Play Rover Rush in a new tab, or explore the globe.')
+    else this.announce(`${this.q('#tour-end-title').textContent}. ${nb.hidden ? '' : nb.textContent.replace(' ▶', '') + ', or '}explore the globe.`)
   }
 
   _renderStill(c) {

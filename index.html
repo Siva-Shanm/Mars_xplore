@@ -6,33 +6,33 @@
   <title>Mars Rover Interactive Globe</title>
   <meta name="description" content="Orbit Mars and explore the landing sites, journeys and discoveries of Mars Pathfinder & Sojourner, Spirit, and Opportunity, with NASA sources.">
   <meta name="color-scheme" content="dark">
-  <link rel="stylesheet" href="css/styles.css?v=5">
+  <link rel="stylesheet" href="css/styles.css?v=6">
   <script type="importmap">
   {
     "imports": {
       "three": "https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js",
       "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/",
       "gsap": "https://cdn.jsdelivr.net/npm/gsap@3.13.0/index.js",
-      "./js/main.js": "./js/main.js?v=5",
-      "./js/GlobeRenderer.js": "./js/GlobeRenderer.js?v=5",
-      "./js/CameraFlight.js": "./js/CameraFlight.js?v=5",
-      "./js/TraverseRenderer.js": "./js/TraverseRenderer.js?v=5",
-      "./js/geography.js": "./js/geography.js?v=5",
-      "./js/validate.js": "./js/validate.js?v=5",
-      "./js/MissionPanel.js": "./js/MissionPanel.js?v=5",
-      "./js/replays.js": "./js/replays.js?v=5",
-      "./js/tour.js": "./js/tour.js?v=5",
-      "./js/TourController.js": "./js/TourController.js?v=5",
-      "./js/TourStage.js": "./js/TourStage.js?v=5",
-      "./js/NeoCharacter.js": "./js/NeoCharacter.js?v=5",
-      "./js/NeoView.js": "./js/NeoView.js?v=5",
-      "./js/NeoAudio.js": "./js/NeoAudio.js?v=5",
-      "./js/RoverModels.js": "./js/RoverModels.js?v=5",
-      "./js/EvidenceView.js": "./js/EvidenceView.js?v=5"
+      "./js/main.js": "./js/main.js?v=6",
+      "./js/GlobeRenderer.js": "./js/GlobeRenderer.js?v=6",
+      "./js/CameraFlight.js": "./js/CameraFlight.js?v=6",
+      "./js/TraverseRenderer.js": "./js/TraverseRenderer.js?v=6",
+      "./js/geography.js": "./js/geography.js?v=6",
+      "./js/validate.js": "./js/validate.js?v=6",
+      "./js/MissionPanel.js": "./js/MissionPanel.js?v=6",
+      "./js/replays.js": "./js/replays.js?v=6",
+      "./js/tour.js": "./js/tour.js?v=6",
+      "./js/TourController.js": "./js/TourController.js?v=6",
+      "./js/TourStage.js": "./js/TourStage.js?v=6",
+      "./js/NeoCharacter.js": "./js/NeoCharacter.js?v=6",
+      "./js/NeoView.js": "./js/NeoView.js?v=6",
+      "./js/NeoAudio.js": "./js/NeoAudio.js?v=6",
+      "./js/RoverModels.js": "./js/RoverModels.js?v=6",
+      "./js/EvidenceView.js": "./js/EvidenceView.js?v=6"
     }
   }
   </script>
-  <script type="module" src="./js/main.js?v=5"></script>
+  <script type="module" src="./js/main.js?v=6"></script>
 </head>
 <body>
   <a class="skip-link" href="#mission-nav">Skip to mission list</a>
@@ -60,14 +60,26 @@
     <section class="globe-region" aria-labelledby="globe-heading">
       <h2 id="globe-heading" class="visually-hidden">Mars globe and mission navigator</h2>
 
-      <div class="entry is-first">
-        <div class="entry-primary">
+      <div id="entry" class="entry is-first" data-state="fresh">
+        <div id="entry-neo" class="entry-primary">
           <p class="entry-reco" aria-hidden="true">Recommended</p>
           <button type="button" id="btn-neo" class="btn btn-primary btn-hero" aria-describedby="neo-reco neo-desc">Explore with Neo</button>
           <span id="neo-reco" class="visually-hidden">Recommended.</span>
           <p id="neo-desc" class="entry-desc">Follow Neo across Mars to watch the rovers drive, see what they discovered, and learn how their missions ended.</p>
         </div>
-        <button type="button" id="btn-free" class="btn btn-secondary" hidden>Explore the globe yourself</button>
+        <div id="entry-rush" class="entry-primary" hidden>
+          <p class="entry-reco" aria-hidden="true">Your next mission</p>
+          <a id="btn-rush" class="btn btn-primary btn-hero btn-rush" href="https://roverrushfinal.vercel.app/" target="_blank" rel="noopener" aria-describedby="rush-desc">Play Rover Rush<span class="visually-hidden"> (opens in a new tab)</span> <span aria-hidden="true">↗</span></a>
+          <p id="rush-desc" class="entry-desc">Take the wheel in Rover Rush, a Mars driving game. It opens in a new tab and is entirely optional.</p>
+        </div>
+        <div id="entry-resume" class="entry-resume" hidden>
+          <button type="button" id="btn-resume" class="btn btn-resume" aria-describedby="resume-where">▶ Resume with Neo</button>
+          <p id="resume-where" class="resume-where"></p>
+        </div>
+        <div class="entry-more">
+          <button type="button" id="btn-free" class="btn btn-secondary" hidden>Explore the globe</button>
+          <button type="button" id="btn-restart" class="btn btn-quiet" hidden>Start Neo’s tour from the beginning</button>
+        </div>
       </div>
 
       <nav class="mission-nav-wrap" aria-label="Missions">
@@ -124,6 +136,7 @@
           <h3 id="tour-end-title"></h3>
           <div class="tour-end-actions">
             <button type="button" id="tour-end-next" class="btn btn-primary btn-hero"></button>
+            <a id="tour-end-rush" class="btn btn-primary btn-hero btn-rush" href="https://roverrushfinal.vercel.app/" target="_blank" rel="noopener" hidden>Play Rover Rush<span class="visually-hidden"> (opens in a new tab)</span> <span aria-hidden="true">↗</span></a>
             <button type="button" id="tour-end-globe" class="btn">Explore the globe</button>
             <button type="button" id="tour-end-replay" class="btn">Replay chapter</button>
           </div>
@@ -195,6 +208,15 @@
     <aside id="mission-panel" class="panel" aria-label="Mission details" hidden></aside>
   </main>
 
+  <dialog id="leave-dialog" class="leave-dialog" aria-labelledby="leave-title" aria-describedby="leave-desc">
+    <h2 id="leave-title" class="leave-title">Leave Neo’s tour?</h2>
+    <p id="leave-desc" class="leave-desc">You can come back and pick up where you left off.</p>
+    <div class="leave-actions">
+      <button type="button" id="leave-stay" class="btn btn-primary btn-hero" autofocus>Keep exploring with Neo</button>
+      <button type="button" id="leave-go" class="btn btn-secondary">Leave tour</button>
+    </div>
+  </dialog>
+
   <section id="evidence" class="evidence" aria-labelledby="evidence-heading" hidden>
     <h2 id="evidence-heading">Evidence for ancient water</h2>
     <p class="evidence-intro">Step through what made scientists choose these sites, and what the missions actually found. A reason for choosing a landing site is not the same as a finding.</p>
@@ -205,7 +227,7 @@
   <div id="announcer" class="visually-hidden" aria-live="polite" aria-atomic="true"></div>
 
   <footer class="site-footer">
-    <p class="build">Version 5 · Neo’s recorded voice</p>
+    <p class="build">Version 6 · Resume with Neo, Rover Rush</p>
     <p>Mission facts from NASA. Landing markers use published coordinates at globe scale; journeys are schematic unless marked as sourced. Educational prototype.</p>
   </footer>
 </body>

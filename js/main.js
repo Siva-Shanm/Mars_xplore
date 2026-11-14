@@ -6,7 +6,7 @@ import { MissionPanel } from './MissionPanel.js'
 import { validateRovers, validateAssets } from './validate.js'
 import { TourController } from './TourController.js'
 import { EvidenceView } from './EvidenceView.js'
-import { buildTour } from './tour.js'
+import { buildTour, cueAt, chapterRun } from './tour.js'
 
 const $ = (sel) => document.querySelector(sel)
 const els = {
@@ -32,22 +32,117 @@ const els = {
   overlays: { cards: $('#tour-cards'), banner: $('#tour-banner'), neoTag: $('#neo-tag') },
 }
 
-// First-visit entry: Explore with Neo is the recommended start; free exploration appears on
-// the landing screen once the visitor has entered Neo's tour (stored per browser).
-const TRIED_KEY = 'marsxplore.triedNeo'
-let triedMemory = false
-function hasTriedNeo() {
-  try { return triedMemory || localStorage.getItem(TRIED_KEY) === '1' } catch { return triedMemory }
+// Landing entry. Fresh visit: Explore with Neo is the one large, centred action.
+// After the expedition is completed, or the visitor confirms leaving it early, Play Rover
+// Rush becomes the primary action and Explore the globe the secondary one; an unfinished
+// tour also offers Resume with Neo. Stored per browser; memory only if storage is blocked.
+const PROGRESS_KEY = 'marsxplore.progress.v1'
+let progressMemory = null
+function loadProgress() {
+  const blank = { unlocked: false, completed: false, resume: null }
+  let p = progressMemory
+  try { const raw = localStorage.getItem(PROGRESS_KEY); if (raw) p = JSON.parse(raw) } catch { /* storage blocked or corrupt */ }
+  if (!p || typeof p !== 'object') return blank
+  const r = p.resume
+  const resume = r && typeof r.chapter === 'string' && Number.isFinite(r.t) ? { chapter: r.chapter, t: Math.max(0, r.t), withIntro: !!r.withIntro } : null
+  return { unlocked: !!p.unlocked, completed: !!p.completed, resume }
 }
-function markTriedNeo() {
-  triedMemory = true
-  try { localStorage.setItem(TRIED_KEY, '1') } catch { /* storage unavailable: memory only */ }
+function saveProgress(patch) {
+  const p = { ...loadProgress(), ...patch }
+  progressMemory = p
+  try { localStorage.setItem(PROGRESS_KEY, JSON.stringify(p)) } catch { /* storage unavailable: memory only */ }
   syncEntry()
+  return p
 }
+
+/** A saved place that still exists in the current tour data, snapped to the start of its stop. */
+function resumePoint() {
+  const r = loadProgress().resume
+  if (!r || !state?.tourData?.chapters.has(r.chapter)) return null
+  const run = chapterRun(state.tourData, r.chapter, { withIntro: r.withIntro })
+  if (!run?.cues.length) return null
+  const t = Math.min(r.t, run.duration)
+  const c = cueAt(run, t)
+  const idx = ['pf', 'sp', 'op'].indexOf(r.chapter)
+  const where = idx >= 0 ? `Chapter ${idx + 1} of 3 · ${run.title}` : run.title
+  return { ...r, at: c.start, where: `${where} · stop ${c.index + 1} of ${run.cues.length}: ${c.title}` }
+}
+
 function syncEntry() {
-  const tried = hasTriedNeo() || !state?.tourData
-  els.btnFree.hidden = !tried
-  document.querySelector('.entry')?.classList.toggle('is-first', !tried)
+  const entry = $('#entry')
+  if (!entry) return
+  const p = loadProgress()
+  const tourOk = !!state?.tourData
+  const resume = tourOk ? resumePoint() : null
+  const unlocked = p.unlocked || p.completed
+  const st = unlocked ? 'unlocked' : resume ? 'resume' : 'fresh'
+  entry.dataset.state = st
+  entry.classList.toggle('is-first', st === 'fresh')
+  $('#entry-rush').hidden = !unlocked
+  // Before unlocking, the large Neo button stays primary (it resumes if a place is saved).
+  $('#entry-neo').hidden = unlocked
+  els.btnNeo.textContent = st === 'resume' ? 'Resume with Neo' : 'Explore with Neo'
+  $('#entry-resume').hidden = !(unlocked && resume)
+  $('#btn-resume').hidden = !(unlocked && resume)
+  $('#resume-where').textContent = resume ? `Pick up at ${resume.where}` : ''
+  if (st === 'resume') $('#neo-desc').textContent = `Pick up where you left off: ${resume.where}.`
+  else $('#neo-desc').textContent = 'Follow Neo across Mars to watch the rovers drive, see what they discovered, and learn how their missions ended.'
+  els.btnFree.hidden = !(unlocked || !tourOk || state?.guideFailed)
+  $('#btn-restart').hidden = !(tourOk && (st === 'resume' || (unlocked && (p.completed || resume))))
+  $('#btn-restart').textContent = p.completed && !resume ? 'Replay Neo’s tour' : 'Start Neo’s tour from the beginning'
+}
+
+// Leave confirmation: Keep exploring with Neo (primary, default focus) or Leave tour.
+const leaveDialog = $('#leave-dialog')
+let leavePending = null
+function confirmLeave(proceed) {
+  const g = state.guide
+  if (!g?.active) { proceed(); return }
+  if (leaveDialog.open) return
+  if (typeof leaveDialog.showModal !== 'function') {
+    // Very old browsers without <dialog>: native confirm, OK = Leave tour.
+    if (window.confirm('Leave Neo’s tour? You can come back and pick up where you left off.')) leaveTour(proceed)
+    return
+  }
+  const wasPlaying = !!g.clock?.playing
+  if (wasPlaying) g.pause()
+  leavePending = { proceed, wasPlaying }
+  leaveDialog.returnValue = ''
+  leaveDialog.showModal()
+  $('#leave-stay').focus()
+}
+function leaveTour(proceed) {
+  const pos = state.guide?.position
+  saveProgress({ unlocked: true, ...(pos ? { resume: pos } : {}) })
+  proceed()
+  showLanding()
+  announce('You left Neo’s tour. Your place is saved: choose Resume with Neo to continue, play Rover Rush, or explore the globe.')
+}
+$('#leave-stay').addEventListener('click', () => leaveDialog.close('stay'))
+$('#leave-go').addEventListener('click', () => leaveDialog.close('leave'))
+leaveDialog.addEventListener('close', () => {
+  const pending = leavePending
+  leavePending = null
+  if (!pending) return
+  if (leaveDialog.returnValue === 'leave') { leaveTour(pending.proceed); return }
+  // Stay: same chapter, same playhead; resume only if it was playing.
+  const g = state.guide
+  if (pending.wasPlaying) g?.play()
+  $('#hud-play')?.focus({ preventScroll: true })
+})
+
+/** Run fn after leaving Neo's tour; asks first when that would end the expedition early. */
+function leaveTourThen(fn) {
+  const g = state.guide
+  if (g?.active && g.leavingEarly) confirmLeave(() => { g.exit({ silent: true }); fn() })
+  else fn()
+}
+
+function showLanding() {
+  const entry = $('#entry')
+  entry.scrollIntoView({ block: 'center', behavior: state.reducedMotion ? 'auto' : 'smooth' })
+  const target = [$('#btn-rush'), $('#btn-resume'), els.btnNeo].find((b) => b && !b.hidden && !b.closest('[hidden]'))
+  target?.focus({ preventScroll: true })
 }
 
 const reducedMQ = matchMedia('(prefers-reduced-motion: reduce)')
@@ -168,9 +263,16 @@ async function loadData() {
     onExit: (chapterId, { silent }) => {
       const mid = state.tourData.chapters.get(chapterId)?.mission
       if (mid) state.globe?.highlightSite(mid)
-      if (!silent) (els.panel.querySelector('#btn-watch') || els.btnNeo).focus()
+      if (silent) return
+      syncEntry()
+      const watch = state.panel?.isOpen && els.panel.querySelector('#btn-watch')
+      if (watch) watch.focus()
+      else showLanding()
     },
     onExploreGlobe: () => exploreGlobe(),
+    onLeaveRequest: (go) => confirmLeave(go),
+    onProgress: (pos) => { if (pos) saveProgress({ resume: pos }) },
+    onComplete: () => saveProgress({ unlocked: true, completed: true, resume: null }),
   }) : null
   if (new URLSearchParams(location.search).has('debug')) window.__guide = state.guide
   new EvidenceView({ root: els.evidence, data: state.data, onShow: showEvidence })
@@ -194,7 +296,8 @@ function renderNav() {
     b.append(name, site)
     b.addEventListener('click', (e) => {
       if (state.selectedId === m.id && state.panel?.isOpen) { closePanel(); return }
-      selectMission(m.id, e.detail === 0 ? 'keyboard' : 'pointer', b)
+      const trigger = e.detail === 0 ? 'keyboard' : 'pointer'
+      leaveTourThen(() => selectMission(m.id, trigger, b))
     })
     els.nav.append(b)
   }
@@ -245,7 +348,6 @@ function chapterFor(missionId) {
 /** Start a guided run inside the click; on failure, offer free exploration instead. */
 function enterGuide(fn) {
   if (!state.guide) { guideFailed(new Error('tour data unavailable')); return }
-  markTriedNeo()
   state.globe?.cancelFlight()
   try {
     fn(state.guide)
@@ -259,8 +361,8 @@ function enterGuide(fn) {
 function guideFailed(err) {
   console.error('[tour] could not start', err)
   try { state.guide?.exit({ silent: true }) } catch { /* already closed */ }
-  markTriedNeo()
-  state.guideFailed = true // keep this message even if the globe finishes loading afterwards
+  state.guideFailed = true
+  syncEntry() // keep this message even if the globe finishes loading afterwards
   stageMessage('Neo’s guided tour couldn’t start. You can still explore the globe and every mission yourself.', { label: 'Explore the globe yourself', run: () => { state.guideFailed = false; stageMessage(null); exploreGlobe() } })
   els.stageMsg.querySelector('button')?.focus()
   announce('Neo’s tour couldn’t start. Explore the globe yourself instead.')
@@ -272,9 +374,19 @@ function watchWithNeo(missionId) {
   enterGuide((g) => g.start(ch, { withIntro: false }))
 }
 
-function startExpedition() {
+function startExpedition({ fresh = false } = {}) {
   if (state.panel?.isOpen) closePanel()
+  const r = !fresh && resumePoint()
+  if (r) { resumeExpedition(r); return }
+  saveProgress({ resume: null })
   enterGuide((g) => g.startExpedition())
+}
+
+function resumeExpedition(r = resumePoint()) {
+  if (!r) { startExpedition({ fresh: true }); return }
+  if (state.panel?.isOpen) closePanel()
+  enterGuide((g) => g.start(r.chapter, { withIntro: r.withIntro, expedition: true, at: r.at }))
+  announce(`Resuming Neo’s tour at ${r.where}.`)
 }
 
 function exploreGlobe() {
@@ -411,10 +523,7 @@ reducedMQ.addEventListener('change', (e) => {
 
 // ------------------------------------------------------------------- wiring
 
-els.btnReset.addEventListener('click', () => {
-  if (state.guide?.active) state.guide.exit({ silent: true })
-  state.globe?.resetView()
-})
+els.btnReset.addEventListener('click', () => leaveTourThen(() => state.globe?.resetView()))
 els.btnZoomIn.addEventListener('click', () => { if (!state.globe?.inSurface) state.globe?.zoom(0.8) })
 els.btnZoomOut.addEventListener('click', () => { if (!state.globe?.inSurface) state.globe?.zoom(1.25) })
 els.btnPause.addEventListener('click', () => { state.motionPaused = !state.motionPaused; applyMotion() })
@@ -423,7 +532,9 @@ els.btnSurface.addEventListener('click', () => {
   if (!g) return
   g.setSurface(g.surface === 'reference' ? 'model' : 'reference')
 })
-els.btnNeo.addEventListener('click', startExpedition)
+els.btnNeo.addEventListener('click', () => startExpedition())
+$('#btn-resume').addEventListener('click', () => resumeExpedition())
+$('#btn-restart').addEventListener('click', () => startExpedition({ fresh: true }))
 els.btnFree.addEventListener('click', exploreGlobe)
 $('#btn-data-retry').addEventListener('click', async () => {
   if (await loadData()) startGlobe()
@@ -431,7 +542,8 @@ $('#btn-data-retry').addEventListener('click', async () => {
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return
   if (state.guide?.inspect) { e.preventDefault(); state.guide.closeInspect(); return }
-  if (state.guide?.active) { e.preventDefault(); state.guide.exit(); return }
+  if (leaveDialog.open) return // the dialog's own Escape means "Keep exploring with Neo"
+  if (state.guide?.active) { e.preventDefault(); state.guide.leave(); return }
   if (state.panel?.isOpen) { e.preventDefault(); closePanel() }
 })
 

@@ -710,3 +710,25 @@ h1 { margin: 0; font-size: clamp(1.25rem, 2.4vw, 1.7rem); letter-spacing: 0.01em
 @media (max-width: 600px) {
   .neo-audio-alert { top: 8px; left: 8px; right: 8px; transform: none; max-width: none; padding: 6px 8px; font-size: 0.78rem; line-height: 1.3; }
 }
+
+/* v6 · Landing states (fresh / resume / unlocked), Rover Rush, leave confirmation */
+a.btn { display: inline-flex; align-items: center; justify-content: center; gap: 0.35em; text-decoration: none; }
+.btn-rush { background: linear-gradient(180deg, #e2733f, #b44a1f) !important; border-color: #ffc59e !important; box-shadow: 0 0 24px rgba(255, 140, 80, 0.35) !important; color: #fff; }
+.btn-rush:hover { background: linear-gradient(180deg, #ef8350, #c45626) !important; }
+.entry .btn-hero { min-height: 64px; font-size: 1.3rem; }
+.entry-resume { display: grid; justify-items: center; gap: 6px; width: 100%; padding-top: 12px; border-top: 1px solid rgba(86, 217, 255, 0.25); }
+.btn-resume { min-height: 52px; min-width: min(300px, 100%); padding: 10px 26px; font-size: 1.08rem; font-weight: 700; border: 2px solid var(--accent); background: rgba(86, 217, 255, 0.14); color: #e6f9ff; border-radius: 12px; }
+.btn-resume:hover { background: rgba(86, 217, 255, 0.24); }
+.btn-resume:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
+.resume-where { margin: 0; font-size: 0.88rem; color: var(--text-dim); max-width: 52ch; }
+.entry-more { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
+.entry-more:not(:has(> :not([hidden]))) { display: none; }
+.btn-quiet { background: transparent; border-color: transparent; color: var(--text-dim); text-decoration: underline; text-underline-offset: 3px; }
+.btn-quiet:hover:not(:disabled) { color: var(--text); border-color: transparent; }
+.leave-dialog { max-width: min(440px, calc(100vw - 32px)); padding: 24px 22px 20px; border: 1px solid rgba(86, 217, 255, 0.45); border-radius: 14px; background: linear-gradient(180deg, #142233, #0c121b); color: var(--text); text-align: center; box-shadow: 0 20px 60px rgba(0, 0, 0, 0.6); }
+.leave-dialog::backdrop { background: rgba(3, 5, 9, 0.68); }
+.leave-title { margin: 0 0 8px; font-size: 1.3rem; }
+.leave-desc { margin: 0 0 18px; color: var(--text-dim); }
+.leave-actions { display: grid; gap: 10px; justify-items: center; }
+.leave-actions .btn { width: 100%; }
+@media (max-width: 640px) { .btn-resume { width: 100%; } }
