@@ -31,6 +31,10 @@
       "title": "Opportunity",
       "url": "https://science.nasa.gov/mission/mer-opportunity/"
     },
+    "merHighlights": {
+      "title": "MER science highlights",
+      "url": "https://science.nasa.gov/mission/mars-exploration-rovers-spirit-and-opportunity/science-highlights/"
+    },
     "marsRadius": {
       "title": "Mars Fact Sheet",
       "url": "https://nssdc.gsfc.nasa.gov/planetary/factsheet/marsfact.html"
@@ -77,6 +81,12 @@
         }
       ],
       "facts": [
+        {
+          "text": "Sojourner was the first rover to drive on Mars.",
+          "sourceIds": [
+            "pathfinder"
+          ]
+        },
         {
           "text": "Sojourner stood 1 ft tall and weighed 23 lb.",
           "sourceIds": [
@@ -440,6 +450,14 @@
           "sourceIds": [
             "opportunity"
           ]
+        },
+        {
+          "event": "Formal mission closure",
+          "date": "2019-02-13",
+          "basis": null,
+          "sourceIds": [
+            "opportunity"
+          ]
         }
       ],
       "facts": [
@@ -451,6 +469,13 @@
         }
       ],
       "discoveries": [
+        {
+          "text": "Small spheres and the rocks around them at Eagle Crater held clues that liquid water had once been there.",
+          "sourceIds": [
+            "merHighlights",
+            "opportunity"
+          ]
+        },
         {
           "text": "Together, Spirit and Opportunity found evidence that water persisted on the Martian surface in ancient times.",
           "sourceIds": [
@@ -591,7 +616,7 @@
       ],
       "title": "Why Meridiani Planum",
       "text": "Opportunity was sent to Meridiani Planum, a place where mineral deposits suggested that Mars had a wet history.",
-      "stopId": "op-meridiani",
+      "stopId": "op-landing",
       "sourceIds": [
         "mer"
       ]

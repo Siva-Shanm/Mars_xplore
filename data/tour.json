@@ -1,922 +1,460 @@
 {
-  "schemaVersion": 1,
-  "about": "Cue presentation metadata for Neo's guided expedition. Spoken lines are copied verbatim from 'Neo Narration Script.md'. Historical numbers shown on screen are resolved from data/rovers.json by label keys. Timing (lead, hold, rover segments) is presentation only.",
-  "approvals": {
-    "pfRecord": false,
-    "spTroy": false,
-    "opOutcrop": false,
-    "opImage": false
+  "schemaVersion": 2,
+  "about": "Cue table for Neo's guided expedition (Round 2). Spoken lines are copied verbatim from 'Neo Script Draft.md' (one reconciliation: the three words 'Bounce. Bounce. Bounce.' are omitted from op-landing because its scene direction asks for no bounce animation). Times are cue-relative seconds; {\"mark\": phrase} resolves to the moment Neo starts saying that phrase (from the audio manifest's word timings, or a text estimate without it). Numbers shown on screen come from data/rovers.json by key.",
+  "readHold": 0.8,
+  "wordsPerSecond": 2.6,
+  "aliases": {
+    "sp-outcrop": "sp-gusev",
+    "sp-landing-outcrop": "sp-gusev",
+    "sp-landing": "sp-gusev",
+    "sp-troy": "sp-soil",
+    "pf-record": "pf-final",
+    "pf-cloud-sky": "pf-cloud",
+    "op-meridiani": "op-landing",
+    "op-image": "op-final"
   },
-  "approvalNotes": {
-    "pfRecord": "NASA landing-site panorama and Chimp annotation not approved; no panorama asset in repository.",
-    "spTroy": "Troy name and wheel-trench record not approved (JPL sources outside the PRD allowlist).",
-    "opOutcrop": "Hematite-rich spherule visual and line not approved.",
-    "opImage": "Opportunity's final NASA image not approved and no image asset in repository."
-  },
-  "wordsPerSecond": 2.5,
   "chapters": [
-    {
-      "id": "pf",
-      "mission": "sojourner",
-      "title": "Pathfinder & Sojourner",
-      "next": "sp"
-    },
-    {
-      "id": "sp",
-      "mission": "spirit",
-      "title": "Spirit",
-      "next": "op"
-    },
-    {
-      "id": "op",
-      "mission": "opportunity",
-      "title": "Opportunity",
-      "next": "outro"
-    },
-    {
-      "id": "outro",
-      "mission": null,
-      "title": "Closing",
-      "next": null
-    }
+    { "id": "pf", "mission": "sojourner", "title": "Pathfinder & Sojourner", "next": "sp", "track": "pf" },
+    { "id": "sp", "mission": "spirit", "title": "Spirit", "next": "op", "track": "sp" },
+    { "id": "op", "mission": "opportunity", "title": "Opportunity", "next": "outro", "track": "op" },
+    { "id": "outro", "mission": null, "title": "Conclusion", "next": null, "track": "outro" }
   ],
   "cues": [
     {
-      "id": "intro",
-      "chapter": "pf",
-      "introOnly": true,
+      "id": "intro", "chapter": "pf", "introOnly": true, "track": "intro",
       "title": "Meet Neo",
-      "text": "I’m Neo. I visit the machines NASA left on Mars. Their radios have gone quiet, but Earth still has what they sent back. Come look with me.",
-      "lead": 1.0,
-      "hold": 2.5,
-      "view": "globe",
-      "globe": {
-        "from": "home",
-        "to": "sojourner",
-        "flyStart": 9.5
-      },
-      "neo": {
-        "action": "greet",
-        "target": "site",
-        "expr": "smile",
-        "side": "right"
-      },
-      "sourceIds": [
-        "pathfinder",
-        "spirit",
-        "opportunity"
-      ]
+      "text": "Hi, I’m Neo. I observe NASA’s rovers on Mars. Lately, I’ve been looking back at the machines whose journeys have ended. They’re quiet now, but their stories are still here. Come with me. Let’s follow their tracks.",
+      "lead": 0, "hold": 1.2, "view": "globe",
+      "globe": { "from": "home", "to": "sojourner", "flyStart": { "mark": "Come with me" } },
+      "neo": { "action": "greet", "target": "site", "expr": "smile", "side": "right" },
+      "sourceIds": ["pathfinder", "spirit", "opportunity"]
     },
     {
-      "id": "pf-arrival",
-      "chapter": "pf",
-      "title": "Ares Vallis",
-      "text": "Our first stop is Ares Vallis, a rocky plain shaped by ancient floods. Pathfinder landed here on July 4, 1997. Watch what happens when it touches down.",
-      "lead": 3.0,
-      "hold": 2.0,
-      "shot": "establish",
+      "id": "pf-arrival", "chapter": "pf",
+      "title": "Small wheels, first tracks",
+      "text": "Before Spirit and Opportunity, there was Sojourner. Look at those six little wheels. This was the first rover to drive on Mars. It helped show that a rover could explore safely and study the ground along the way.",
+      "lead": 1.0, "hold": 1.0, "shot": "deployed", "stagePose": "deployed",
       "banner": "Ares Vallis · Mission replay",
-      "neo": {
-        "action": "present",
-        "target": "site",
-        "expr": "smile",
-        "side": "right"
-      },
+      "neo": { "action": "present", "target": "rover", "expr": "smile", "side": "right" },
+      "emphasis": { "target": "sojourner", "at": { "mark": "Look at those six" } },
       "labels": [
-        {
-          "at": 2.0,
-          "text": "Ares Vallis",
-          "anchor": "site",
-          "sourceIds": [
-            "pathfinder"
-          ]
-        }
-      ],
-      "sourceIds": [
-        "pathfinder"
-      ]
-    },
-    {
-      "id": "pf-bounce",
-      "chapter": "pf",
-      "title": "Airbag landing",
-      "text": "Those airbags cushioned Pathfinder’s landing. It bounced about fifteen times, some as high as fifty feet. It came to rest about a kilometer from where it first hit.",
-      "lead": 1.5,
-      "hold": 4.0,
-      "shot": "followLander",
-      "neo": {
-        "action": "track",
-        "target": "lander",
-        "expr": "smile",
-        "accent": {
-          "expr": "surprised",
-          "until": 1.6
-        },
-        "side": "right"
-      },
-      "labels": [
-        {
-          "at": 1.8,
-          "key": "pfMaxHeight",
-          "anchor": "lander"
-        },
-        {
-          "at": 6.0,
-          "key": "pfBounceCount",
-          "anchor": "lander"
-        },
-        {
-          "at": 12.8,
-          "key": "pfDisplacement",
-          "anchor": "lander"
-        }
-      ],
-      "sourceIds": [
-        "pathfinder"
-      ]
-    },
-    {
-      "id": "pf-ramp",
-      "chapter": "pf",
-      "title": "Ramp and Sojourner",
-      "text": "Here comes Sojourner. It stood about one foot tall. Watch its wheels as it comes down the ramp.",
-      "lead": 6.0,
-      "hold": 3.5,
-      "shot": "ramp",
-      "neo": {
-        "action": "pointHold",
-        "target": "ramp",
-        "expr": "smile",
-        "accent": {
-          "expr": "surprised",
-          "until": 1.2
-        },
-        "side": "left",
-        "followAfter": 6.0,
-        "followTarget": "rover"
-      },
-      "labels": [
-        {
-          "at": 4.4,
-          "key": "pfRamp",
-          "anchor": "ramp"
-        }
+        { "at": 0.4, "text": "Sojourner beside the Pathfinder lander · Ares Vallis", "anchor": "rover", "sourceIds": ["pathfinder"] }
       ],
       "cards": [
-        {
-          "at": 6.5,
-          "key": "sojournerSize"
-        }
+        { "at": 0.6, "key": "pfLanding" },
+        { "at": { "mark": "This was the first rover" }, "key": "pfFirstRover" }
       ],
-      "still": {
-        "mission": "sojourner",
-        "index": 0
-      },
-      "sourceIds": [
-        "pathfinder"
-      ]
+      "still": { "mission": "sojourner", "index": 0 },
+      "sourceIds": ["pathfinder"]
     },
     {
-      "id": "pf-pebble-look",
-      "chapter": "pf",
-      "title": "A pebble",
-      "text": "See that pebble? Look at its edges.",
-      "lead": 9.0,
-      "hold": 3.5,
-      "shot": "driveToPebble",
-      "rover": [
-        {
-          "from": 2,
-          "to": 3,
-          "start": 0.4,
-          "end": 7.2
-        }
-      ],
-      "emphasis": {
-        "target": "pebble",
-        "at": 8.0
-      },
-      "neo": {
-        "action": "inspect",
-        "target": "pebble",
-        "expr": "thoughtful",
-        "side": "left"
-      },
+      "id": "pf-bounce", "chapter": "pf",
+      "title": "Getting onto Mars",
+      "text": "Pathfinder brought Sojourner here inside an airbag landing system. It bounced about fifteen times before coming to rest.",
+      "lead": 0.8, "hold": 0.6, "shot": "followLander", "cut": true, "landerBounce": true, "motionEnd": 13.8,
+      "banner": "Replay · Pathfinder airbag landing · schematic",
+      "neo": { "action": "track", "target": "lander", "expr": "smile", "accent": { "expr": "surprised", "until": 2.4 }, "side": "right" },
       "labels": [
-        {
-          "at": 8.2,
-          "text": "Illustrated pebble",
-          "anchor": "pebble"
-        }
+        { "at": { "mark": "It bounced" }, "key": "pfBounceCount", "anchor": "lander" },
+        { "at": 11.6, "key": "pfDisplacement", "anchor": "lander" }
       ],
-      "sourceIds": [
-        "pathfinder"
-      ],
-      "interaction": {
-        "required": false,
-        "kind": "inspect",
-        "target": "pebble",
-        "prompt": "Tap the pebble!",
-        "label": "Inspect pebble",
-        "fallbackLabel": "Inspect pebble",
-        "at": "afterLine",
-        "aria": "Inspect the pebble up close"
-      }
+      "sourceIds": ["pathfinder"]
     },
     {
-      "id": "pf-pebble-reveal",
-      "chapter": "pf",
+      "id": "pf-ramp", "chapter": "pf",
+      "title": "Down the ramp",
+      "text": "Now watch Sojourner roll down the ramp. Its own journey is beginning.",
+      "lead": 2.6, "hold": 0.8, "shot": "ramp", "landerRamp": true, "motionEnd": 10.6,
+      "neo": { "action": "pointHold", "target": "ramp", "expr": "smile", "side": "left", "followAfter": 5.2, "followTarget": "rover" },
+      "labels": [ { "at": 3.6, "key": "pfRamp", "anchor": "ramp" } ],
+      "cards": [ { "at": 6.4, "key": "sojournerSize" } ],
+      "sourceIds": ["pathfinder"]
+    },
+    {
+      "id": "pf-pebble-look", "chapter": "pf",
+      "title": "Rocks with a story",
+      "text": "A rock you might step over on Earth could hold a clue here. Look at those rounded edges.",
+      "lead": 1.2, "hold": 1.2, "shot": "driveToPebble",
+      "rover": [ { "from": 2, "to": 3, "start": 0.35, "end": 6.2 } ],
+      "emphasis": { "target": "pebble", "at": { "mark": "Look at those rounded" } },
+      "neo": { "action": "inspect", "target": "pebble", "expr": "thoughtful", "side": "left" },
+      "labels": [ { "at": { "mark": "Look at those rounded" }, "text": "Illustrated pebble · rounded edges", "anchor": "pebble", "sourceIds": ["pathfinder"] } ],
+      "sourceIds": ["pathfinder"],
+      "interaction": { "required": true, "kind": "inspect", "target": "pebble", "prompt": "Tap the pebble!", "label": "Tap the pebble to inspect it", "fallbackLabel": "Inspect the pebble", "at": "afterLine" }
+    },
+    {
+      "id": "pf-pebble-reveal", "chapter": "pf",
       "title": "Rounded edges",
-      "text": "See how smooth those edges are? Those rounded pebbles helped scientists infer that water once flowed here.",
-      "lead": 2.0,
-      "hold": 4.5,
-      "shot": "pebble",
-      "emphasis": {
-        "target": "pebble",
-        "at": 0
-      },
-      "neo": {
-        "action": "inspect",
-        "target": "pebble",
-        "expr": "thoughtful",
-        "side": "left",
-        "nodAt": 5.0
-      },
-      "labels": [
-        {
-          "at": 2.0,
-          "key": "pfPebbleInference",
-          "anchor": "pebble"
-        }
-      ],
-      "inspect": {
-        "label": "Inspect pebble",
-        "target": "pebble",
-        "at": 0
-      },
-      "sourceIds": [
-        "pathfinder"
-      ]
+      "text": "They helped scientists infer that water once flowed through this landscape.",
+      "lead": 0.5, "hold": 2.0, "shot": "pebble",
+      "emphasis": { "target": "pebble", "at": 0 },
+      "neo": { "action": "inspect", "target": "pebble", "expr": "thoughtful", "side": "left", "nodAt": { "mark": "water once flowed" } },
+      "labels": [ { "at": { "mark": "infer" }, "key": "pfPebbleInference", "anchor": "pebble" } ],
+      "inspect": { "label": "Inspect pebble", "target": "pebble", "at": 0 },
+      "sourceIds": ["pathfinder"]
     },
     {
-      "id": "pf-dust",
-      "chapter": "pf",
+      "id": "pf-dust", "chapter": "pf",
       "title": "Magnetic dust",
-      "text": "Some of the dust floating in the Martian air was magnetic. Watch what happens in this illustration.",
-      "lead": 6.0,
-      "hold": 7.0,
-      "shot": "dust",
-      "cutAt": 4.5,
-      "rover": [
-        {
-          "from": 3,
-          "to": 4,
-          "start": 0.2,
-          "end": 3.2
-        }
-      ],
-      "neo": {
-        "action": "pointHold",
-        "target": "dustSample",
-        "expr": "smile",
-        "accent": {
-          "expr": "surprised",
-          "until": 5.6
-        },
-        "accentFrom": 4.5,
-        "side": "left"
-      },
+      "text": "There were clues in the air, too. Some of the airborne dust was magnetic. Watch how these illustrated particles respond to a magnet.",
+      "lead": 0.6, "hold": 1.0, "shot": "dust", "dustSample": true, "afterCheckpoint": 4.4,
+      "cutAt": { "mark": "Some of the airborne", "plus": -0.2 },
+      "rover": [ { "from": 3, "to": 4, "start": 0.2, "end": 2.9 } ],
+      "neo": { "action": "pointHold", "target": "dustSample", "expr": "smile", "side": "left" },
       "labels": [
-        {
-          "at": 4.6,
-          "text": "Illustration · magnified airborne dust",
-          "anchor": "dustSample",
-          "sourceIds": [
-            "pathfinder"
-          ]
-        },
-        {
-          "at": 14.6,
-          "key": "pfDustMagnetic",
-          "anchor": "magnet"
-        }
+        { "at": { "mark": "Some of the airborne" }, "text": "Illustration · magnified airborne dust", "anchor": "dustSample", "sourceIds": ["pathfinder"] },
+        { "at": { "after": "checkpoint", "plus": 1.6 }, "key": "pfDustMagnetic", "anchor": "magnet" }
       ],
       "banner": "Illustration · not to scale",
-      "sourceIds": [
-        "pathfinder"
-      ],
-      "interaction": {
-        "required": false,
-        "kind": "activate",
-        "target": "magnet",
-        "prompt": "Tap the magnet to switch it on!",
-        "label": "Switch on the magnet",
-        "fallbackLabel": "Switch on the magnet",
-        "at": "afterLine",
-        "aria": "Switch on the magnet now"
-      }
+      "sourceIds": ["pathfinder"],
+      "interaction": { "required": true, "kind": "activate", "target": "magnet", "prompt": "Tap the magnet to switch it on!", "label": "Tap the magnet to switch it on", "fallbackLabel": "Switch on the magnet", "at": "afterLine" }
     },
     {
-      "id": "pf-cloud",
-      "chapter": "pf",
+      "id": "pf-cloud", "chapter": "pf",
       "title": "Dawn clouds",
-      "text": "The mission also spotted clouds made of water ice early in the morning.",
-      "lead": 4.0,
-      "hold": 4.5,
-      "shot": "dawn",
-      "neo": {
-        "action": "gazeUp",
-        "target": "clouds",
-        "expr": "smile",
-        "accent": {
-          "expr": "star",
-          "until": 4.8
-        },
-        "accentFrom": 3.6,
-        "side": "right"
-      },
-      "labels": [
-        {
-          "at": 3.6,
-          "key": "pfClouds",
-          "anchor": "clouds"
-        }
-      ],
+      "text": "Now look up. The mission also saw clouds of water ice early in the morning. Even the sky had something to tell us.",
+      "lead": 0.3, "hold": 1.2, "shot": "dawn", "cut": true, "motionEnd": 4.4,
+      "mood": { "name": "dawn", "from": 0.27, "to": 2.7 },
+      "clouds": { "from": 2.3 },
+      "neo": { "action": "gazeUp", "target": "clouds", "expr": "smile", "accent": { "expr": "star", "until": 4.6 }, "accentFrom": 3.0, "side": "right" },
+      "labels": [ { "at": { "mark": "clouds of water ice" }, "key": "pfClouds", "anchor": "clouds" } ],
       "banner": "Illustration · early-morning water-ice clouds",
-      "sourceIds": [
-        "pathfinder"
-      ]
+      "sourceIds": ["pathfinder"]
     },
     {
-      "id": "pf-final",
-      "chapter": "pf",
-      "title": "Final transmission",
-      "ending": true,
-      "text": "Earth received Pathfinder’s last data on September 27, 1997. By then, the mission had sent Earth 2.3 billion bits of information. The final transmission gives us Sojourner’s last known position. What happened to the rover after contact ended is uncertain.",
-      "lead": 3.0,
-      "hold": 6.0,
-      "shot": "landerFinal",
-      "neo": {
-        "action": "reflect",
-        "target": "lander",
-        "expr": "quiet",
-        "side": "right"
-      },
+      "id": "pf-signal", "chapter": "pf",
+      "title": "Passing messages home",
+      "text": "Sojourner sent its findings home through Pathfinder. Think of the lander as the friend who passes your message along. Together, the mission returned 2.3 billion bits of information.",
+      "lead": 1.0, "hold": 1.4, "shot": "signal",
+      "pulses": { "from": 0.8, "relay": true },
+      "neo": { "action": "present", "target": "lander", "expr": "smile", "side": "right" },
+      "labels": [ { "at": 0.9, "text": "Illustration · Sojourner → Pathfinder → Earth", "anchor": "lander", "sourceIds": ["pathfinder"] } ],
+      "cards": [ { "at": { "mark": "2.3 billion" }, "key": "pfBits" } ],
+      "sourceIds": ["pathfinder"]
+    },
+    {
+      "id": "pf-final", "chapter": "pf",
+      "title": "The signal ends",
+      "ending": true, "roverHidden": true,
+      "text": "On September 27, 1997, Pathfinder sent its last data. Earth stopped hearing from Sojourner, too. We don’t know exactly what happened to the little rover after contact ended.",
+      "lead": 1.0, "hold": 1.4, "shot": "landerFinal",
+      "pulses": { "from": 0.2, "until": { "mark": "Earth stopped hearing", "plus": -0.4 } },
+      "banner": "Schematic wide view · no final rover position shown",
+      "neo": { "action": "reflect", "target": "lander", "expr": "quiet", "side": "right" },
       "cards": [
-        {
-          "at": 3.0,
-          "key": "pfFinalDate"
-        },
-        {
-          "at": 9.0,
-          "key": "pfBits"
-        },
-        {
-          "at": 15.5,
-          "key": "pfUncertain"
-        }
+        { "at": 0.6, "key": "pfFinalDate" },
+        { "at": { "mark": "We don’t know" }, "key": "pfUncertain" }
       ],
-      "still": {
-        "mission": "sojourner",
-        "index": 1
-      },
-      "sourceIds": [
-        "pathfinder"
-      ]
+      "still": { "mission": "sojourner", "index": 1 },
+      "sourceIds": ["pathfinder"]
     },
     {
-      "id": "pf-record",
-      "chapter": "pf",
-      "title": "Last known position",
-      "ending": true,
-      "approval": "pfRecord",
-      "text": "This is where NASA last knew Sojourner was, near a rock nicknamed Chimp.",
-      "lead": 2.0,
-      "hold": 5.0,
-      "shot": "landerFinal",
-      "neo": {
-        "action": "reflect",
-        "target": "lander",
-        "expr": "quiet",
-        "side": "right"
-      },
-      "fallback": "skip",
-      "sourceIds": [
-        "pathfinder"
+      "id": "pf-legacy", "chapter": "pf",
+      "title": "Sojourner’s contribution",
+      "ending": true, "roverHidden": true,
+      "text": "These machines are quiet today. But Sojourner showed us how wheels could carry science across Mars, while Pathfinder gathered clues about its rocks, dust, and sky. I like to look back at those first little tracks. Look how far we’ve followed them.",
+      "lead": 0.8, "hold": 2.0, "shot": "tracksPF",
+      "riseAt": { "mark": "Look how far" },
+      "neo": { "action": "reflect", "target": "lander", "expr": "quiet", "side": "right" },
+      "labels": [ { "at": { "mark": "I like to look back" }, "text": "Sojourner’s tracks · schematic", "anchor": "tracks", "sourceIds": ["pathfinder"] } ],
+      "cards": [
+        { "at": 0.4, "key": "pfSilent" },
+        { "at": { "mark": "But Sojourner showed" }, "key": "pfContribution" }
       ],
-      "gatedSources": [
-        "pfPanorama"
-      ]
+      "sourceIds": ["pathfinder"]
     },
+
     {
-      "id": "sp-gusev",
-      "chapter": "sp",
-      "title": "Gusev Crater",
-      "text": "Why send a robot geologist here? Scientists wondered whether this huge crater once held a lake. Spirit came to look for clues.",
-      "lead": 6.0,
-      "hold": 13.0,
-      "shot": "basin",
-      "globeLead": 4.0,
-      "globe": {
-        "from": "current",
-        "to": "spirit"
-      },
+      "id": "sp-hill", "chapter": "sp",
+      "title": "The hill ahead",
+      "text": "See that hill ahead? Spirit climbed through this landscape one slow turn of its wheels at a time.",
+      "lead": 3.8, "hold": 0.8, "shot": "hillAhead",
+      "globeLead": 3.2, "globe": { "from": "current", "to": "spirit" },
+      "rover": [ { "from": 0, "to": 0.5, "start": 4.4, "end": 6.4 } ],
       "banner": "Gusev Crater · Mission replay",
-      "neo": {
-        "action": "present",
-        "target": "lake",
-        "expr": "smile",
-        "side": "right"
-      },
-      "labels": [
-        {
-          "at": 6.5,
-          "key": "spLakeHypothesis",
-          "anchor": "lake",
-          "until": 17.5
-        }
-      ],
-      "sourceIds": [
-        "mer",
-        "spirit"
-      ]
+      "neo": { "action": "present", "target": "hills", "expr": "smile", "side": "left" },
+      "labels": [ { "at": 3.9, "text": "Columbia Hills ahead", "anchor": "hills", "sourceIds": ["spirit", "spiritMap"] } ],
+      "cards": [ { "at": 3.5, "key": "spLanding" } ],
+      "sourceIds": ["spirit", "spiritMap"]
     },
     {
-      "id": "sp-drive",
-      "chapter": "sp",
-      "title": "Bonneville to Columbia Hills",
-      "text": "Spirit visited Bonneville Crater, then headed toward Columbia Hills. The drive you’re watching is one part of the journey. In all, Spirit traveled about 7.7 kilometers.",
-      "lead": 4.0,
-      "hold": 20.0,
-      "shot": "followDrive",
+      "id": "sp-gusev", "chapter": "sp",
+      "title": "Why Gusev Crater",
+      "text": "Scientists chose Gusev Crater because they wondered whether it once held a lake. Spirit came to read the clues in the ground.",
+      "lead": 1.4, "hold": 2.4, "shot": "basin",
+      "lake": { "from": { "mark": "once held a lake", "plus": -0.6 }, "to": { "after": "speech", "plus": 0.2 } },
+      "neo": { "action": "present", "target": "lake", "expr": "smile", "side": "right" },
+      "labels": [ { "at": { "mark": "they wondered" }, "key": "spLakeHypothesis", "anchor": "lake", "until": { "after": "speech", "plus": 0.4 } } ],
+      "sourceIds": ["mer", "spirit"]
+    },
+    {
+      "id": "sp-drive", "chapter": "sp",
+      "title": "Still rolling",
+      "text": "Spirit was planned to work for ninety Martian days. Imagine counting them with me. Day one. Day two. Day ninety. And then? Still rolling.",
+      "lead": 0.6, "hold": 0.8, "shot": "followDrive",
       "rover": [
-        {
-          "from": 0,
-          "to": 2,
-          "start": 0.5,
-          "end": 9.5
-        },
-        {
-          "from": 2,
-          "to": 4,
-          "start": 12.5,
-          "end": 29.0
-        },
-        {
-          "from": 4,
-          "to": 5,
-          "start": 29.0,
-          "end": 34.5
-        }
+        { "from": 0.5, "to": 2, "start": 0.4, "end": 6.0 },
+        { "from": 2, "to": 4, "start": 6.2, "end": 15.8 },
+        { "from": 4, "to": 5, "start": 15.8, "end": 19.4 }
       ],
-      "neo": {
-        "action": "track",
-        "target": "rover",
-        "expr": "smile",
-        "side": "left"
+      "counter": {
+        "label": "Mission day (sol)", "note": "Planned mission: 90 sols",
+        "keys": [
+          { "at": { "mark": "Day one" }, "n": 1 },
+          { "at": { "mark": "Day two" }, "n": 2 },
+          { "at": { "mark": "Day ninety" }, "n": 90 },
+          { "at": { "mark": "Still rolling" }, "n": 91 },
+          { "at": { "after": "speech", "plus": 6.0 }, "n": 160 }
+        ],
+        "transitionAt": { "mark": "Still rolling" },
+        "transition": "Time passes · beyond sol 90 · schematic"
       },
+      "neo": { "action": "track", "target": "rover", "expr": "smile", "side": "left" },
       "labels": [
-        {
-          "at": 7.0,
-          "text": "Bonneville Crater",
-          "anchor": "bonneville",
-          "sourceIds": [
-            "spirit",
-            "spiritMap"
-          ]
-        },
-        {
-          "at": 17.0,
-          "text": "Toward Columbia Hills",
-          "anchor": "hills",
-          "sourceIds": [
-            "spirit",
-            "spiritMap"
-          ]
-        }
-      ],
-      "cards": [
-        {
-          "at": 17.5,
-          "key": "spOdometer"
-        }
+        { "at": 3.0, "text": "Bonneville Crater", "anchor": "bonneville", "sourceIds": ["spirit", "spiritMap"] },
+        { "at": 9.0, "text": "Toward Columbia Hills", "anchor": "hills", "sourceIds": ["spirit", "spiritMap"] }
       ],
       "plan": true,
-      "still": {
-        "mission": "spirit",
-        "index": 0
-      },
-      "sourceIds": [
-        "spirit",
-        "spiritMap"
-      ]
+      "still": { "mission": "spirit", "index": 0 },
+      "sourceIds": ["spirit", "spiritMap"]
     },
     {
-      "id": "sp-rock",
-      "chapter": "sp",
-      "title": "Columbia Hills rock",
-      "text": "Some rocks in Columbia Hills showed signs that water had changed them. That was one clue Spirit found by studying the rocks up close.",
-      "lead": 6.0,
-      "hold": 8.5,
-      "shot": "rock",
-      "emphasis": {
-        "target": "specimen",
-        "at": 3.5
-      },
-      "neo": {
-        "action": "inspect",
-        "target": "specimen",
-        "expr": "thoughtful",
-        "side": "left",
-        "nodAt": 5.5
-      },
+      "id": "sp-rock", "chapter": "sp",
+      "title": "What the rocks revealed",
+      "text": "Look closely at these rocks in Columbia Hills. Some showed signs that water had changed them. I like to imagine this dusty place long ago, when water helped shape its story. Can you?",
+      "lead": 1.4, "hold": 1.2, "shot": "rock", "motionEnd": 2.9,
+      "emphasis": { "target": "specimen", "at": 1.0 },
+      "neo": { "action": "inspect", "target": "specimen", "expr": "thoughtful", "side": "left", "nodAt": { "mark": "water had changed" } },
       "labels": [
-        {
-          "at": 3.6,
-          "key": "spRockAltered",
-          "anchor": "specimen"
-        }
+        { "at": 0.4, "text": "Columbia Hills · illustrated rock close-up", "anchor": "specimen", "sourceIds": ["spirit", "spiritMap"], "until": { "mark": "Some showed signs" } },
+        { "at": { "mark": "Some showed signs" }, "key": "spRockAltered", "anchor": "specimen" }
       ],
-      "sourceIds": [
-        "spirit"
-      ],
-      "interaction": {
-        "required": false,
-        "kind": "inspect",
-        "target": "specimen",
-        "prompt": "Tap the rock!",
-        "label": "Inspect rock",
-        "fallbackLabel": "Inspect rock",
-        "at": "afterLine",
-        "aria": "Inspect the rock up close"
-      }
+      "sourceIds": ["spirit"],
+      "interaction": { "required": true, "kind": "inspect", "target": "specimen", "prompt": "Tap the rock!", "label": "Tap the rock to inspect it", "fallbackLabel": "Inspect the rock", "at": "afterLine" }
     },
     {
-      "id": "sp-final",
-      "chapter": "sp",
-      "title": "Later in the mission",
-      "ending": true,
-      "late": true,
-      "text": "Soft soil stopped Spirit’s drive. As winter approached, its solar panels had less energy to work with. Earth last heard from Spirit on March 22, 2010. NASA kept trying to reach it and closed the mission in May 2011.",
-      "lead": 6.5,
-      "hold": 13.0,
-      "shot": "lateSpirit",
-      "cut": true,
-      "banner": "Later in the mission · illustration",
-      "neo": {
-        "action": "reflect",
-        "target": "rover",
-        "expr": "quiet",
-        "side": "right"
-      },
+      "id": "sp-soil", "chapter": "sp",
+      "title": "The wheels stop",
+      "late": true, "ending": true, "cut": true,
+      "text": "In 2009, Spirit became stuck in soft soil. The team on Earth tried to help it get free. Even while it was stuck, Spirit kept studying the ground around it.",
+      "lead": 0.9, "hold": 1.0, "shot": "wheelsLate", "motionEnd": 5.0,
+      "wiggle": { "from": { "mark": "tried to help" }, "to": { "mark": "Even while" } },
+      "banner": "2009 · Later in the mission · illustration",
+      "neo": { "action": "inspect", "target": "wheel", "expr": "thoughtful", "side": "right" },
       "labels": [
-        {
-          "at": 3.0,
-          "key": "spSoftSoil",
-          "anchor": "wheel"
-        }
+        { "at": 0.6, "key": "spSoftSoil", "anchor": "wheel" },
+        { "at": { "mark": "Even while" }, "text": "Still studying the soil around it", "anchor": "wheel", "sourceIds": ["spirit"] }
+      ],
+      "cards": [ { "at": { "mark": "stuck in soft soil" }, "key": "spStuck" } ],
+      "sourceIds": ["spirit"]
+    },
+    {
+      "id": "sp-final", "chapter": "sp",
+      "title": "A quiet winter",
+      "late": true, "ending": true,
+      "text": "Winter was coming, and the sunlight Spirit needed for power was fading. Earth heard its last signal on March 22, 2010. The team kept trying to reach it. In May the following year, NASA ended the mission.",
+      "lead": 0.8, "hold": 1.4, "shot": "lateSpirit",
+      "mood": { "name": "winter", "from": 0.4, "to": { "mark": "Earth heard" } },
+      "pulses": { "from": 0.6, "until": { "mark": "The team kept trying", "plus": -0.6 } },
+      "banner": "Later in the mission · winter · illustration",
+      "neo": { "action": "reflect", "target": "rover", "expr": "quiet", "side": "right" },
+      "cards": [
+        { "at": { "mark": "March 22, 2010" }, "key": "spLastContact" },
+        { "at": { "mark": "In May" }, "key": "spClosure" }
+      ],
+      "sourceIds": ["spirit"]
+    },
+    {
+      "id": "sp-legacy", "chapter": "sp",
+      "title": "Spirit’s contribution",
+      "late": true, "ending": true,
+      "text": "Spirit had explored for more than six years and traveled about 7.7 kilometers. Its rocks helped us understand a wetter Mars. Spirit is silent now, but the observations it sent home are still part of that story. Follow those tracks with me, all the way back to the hill where we began.",
+      "lead": 0.8, "hold": 2.0, "shot": "legacySP",
+      "archiveAt": { "mark": "Its rocks helped", "plus": -0.2 },
+      "riseAt": { "mark": "Follow those tracks" },
+      "mood": { "name": "winter", "from": 0, "to": 0.01, "level": 0.6 },
+      "neo": { "action": "reflect", "target": "rover", "expr": "quiet", "side": "right" },
+      "labels": [
+        { "at": { "mark": "Its rocks helped" }, "text": "Archive view · illustration · Columbia Hills rock", "anchor": "specimen", "sourceIds": ["spirit"], "until": { "mark": "Follow those tracks" } },
+        { "at": { "mark": "Follow those tracks" }, "text": "Archive view · Spirit’s route back to the start (schematic)", "anchor": "hills", "sourceIds": ["spirit", "spiritMap"] }
       ],
       "cards": [
-        {
-          "at": 17.0,
-          "key": "spLastContact"
-        },
-        {
-          "at": 21.5,
-          "key": "spClosure"
-        }
+        { "at": 0.4, "key": "spYears" },
+        { "at": { "mark": "traveled about" }, "key": "spOdometer" },
+        { "at": { "mark": "Its rocks helped" }, "key": "spContribution" }
       ],
-      "sourceIds": [
-        "spirit"
-      ]
+      "sourceIds": ["spirit", "mer"]
+    },
+
+    {
+      "id": "op-landing", "chapter": "op",
+      "title": "A landing inside a crater",
+      "text": "Opportunity arrived wrapped in giant airbags. When it finally stopped, it was inside a little bowl called Eagle Crater. Its twin, Spirit, was already exploring on the other side of Mars.",
+      "lead": 3.5, "hold": 1.0, "shot": "opLanding", "airbagLanding": { "start": 3.2 }, "motionEnd": 8.4,
+      "globeLead": 3.2, "globe": { "from": "current", "to": "opportunity" },
+      "banner": "Eagle Crater · Mission replay · schematic airbag landing",
+      "neo": { "action": "present", "target": "lander", "expr": "smile", "side": "left", "followAfter": 7.6, "followTarget": "rover" },
+      "labels": [ { "at": { "mark": "a little bowl" }, "text": "Eagle Crater", "anchor": "eagleCrater", "sourceIds": ["opportunity"] } ],
+      "cards": [
+        { "at": 3.4, "key": "opLanding" },
+        { "at": { "mark": "Its twin" }, "key": "opTwin" }
+      ],
+      "sourceIds": ["opportunity", "mer"]
     },
     {
-      "id": "sp-troy",
-      "chapter": "sp",
-      "title": "Troy",
-      "ending": true,
-      "late": true,
-      "approval": "spTroy",
-      "text": "Even here, Spirit had something to study. Its wheels uncovered layers of soil that scientists could examine.",
-      "lead": 2.0,
-      "hold": 5.0,
-      "shot": "lateSpirit",
-      "neo": {
-        "action": "inspect",
-        "target": "wheel",
-        "expr": "thoughtful",
-        "side": "right"
-      },
-      "replaceIn": {
-        "cue": "sp-final",
-        "from": "Soft soil stopped Spirit’s drive.",
-        "to": "Soft soil stopped Spirit’s drive here at Troy."
-      },
-      "fallback": "skip",
-      "sourceIds": [
-        "spirit"
-      ],
-      "gatedSources": [
-        "jplTroy",
-        "jplClosure"
-      ]
-    },
-    {
-      "id": "op-meridiani",
-      "chapter": "op",
-      "title": "Meridiani Planum",
-      "text": "Before Opportunity landed, observations from orbit had already pointed scientists toward mineral deposits here. They wanted to see what those minerals could tell them about water.",
-      "lead": 6.0,
-      "hold": 12.0,
-      "shot": "orbital",
-      "globeLead": 4.0,
-      "globe": {
-        "from": "current",
-        "to": "opportunity"
-      },
-      "banner": "Meridiani Planum · Mission replay",
-      "neo": {
-        "action": "present",
-        "target": "plains",
-        "expr": "smile",
-        "side": "right"
-      },
+      "id": "op-outcrop", "chapter": "op",
+      "title": "A clue beside the wheels",
+      "text": "See those tiny round stones? Scientists called them blueberries. Opportunity used its instruments to study what they were made of. These little spheres and the rocks around them held clues that liquid water had once been here.",
+      "lead": 1.2, "hold": 1.2, "shot": "outcrop",
+      "emphasis": { "target": "outcrop", "at": 0.8 },
+      "neo": { "action": "inspect", "target": "outcrop", "expr": "thoughtful", "side": "left", "nodAt": { "mark": "held clues" } },
       "labels": [
-        {
-          "at": 6.0,
-          "key": "opMineralClue",
-          "anchor": "plains",
-          "until": 16.5
-        }
+        { "at": 0.9, "text": "Illustration · Eagle outcrop with small spheres (“blueberries”)", "anchor": "outcrop", "sourceIds": ["opportunity", "merHighlights"] }
       ],
-      "sourceIds": [
-        "mer",
-        "opportunity"
-      ]
+      "cards": [
+        { "at": { "mark": "used its instruments" }, "key": "opInstrument" },
+        { "at": { "mark": "These little spheres" }, "key": "opSpheres" }
+      ],
+      "inspect": { "label": "Inspect outcrop", "target": "outcrop", "at": 1.0 },
+      "sourceIds": ["opportunity", "merHighlights"],
+      "interaction": { "required": true, "kind": "inspect", "target": "outcrop", "prompt": "Tap the outcrop!", "label": "Tap the outcrop to inspect it", "fallbackLabel": "Inspect the outcrop", "at": "afterLine" }
     },
     {
-      "id": "op-outcrop",
-      "chapter": "op",
-      "title": "Landing outcrop",
-      "approval": "opOutcrop",
-      "text": "See those tiny spheres? Opportunity studied what they were made of. They helped scientists piece together evidence that this place was once wet.",
-      "lead": 4.0,
-      "hold": 4.5,
-      "shot": "outcrop",
-      "emphasis": {
-        "target": "outcrop",
-        "at": 2.5
-      },
-      "neo": {
-        "action": "inspect",
-        "target": "outcrop",
-        "expr": "thoughtful",
-        "side": "left",
-        "nodAt": 5.0
-      },
-      "fallback": {
-        "title": "Landing outcrop",
-        "lead": 3.0,
-        "hold": 9.0,
-        "labels": [
-          {
-            "at": 2.6,
-            "text": "Landing outcrop, Eagle Crater",
-            "anchor": "outcrop",
-            "sourceIds": [
-              "opportunity",
-              "mer"
-            ]
-          }
-        ],
-        "cards": [
-          {
-            "at": 4.0,
-            "key": "merSharedConclusion"
-          }
-        ],
-        "neo": {
-          "action": "inspect",
-          "target": "outcrop",
-          "expr": "thoughtful",
-          "side": "left"
-        }
-      },
-      "sourceIds": [
-        "opportunity",
-        "mer"
-      ],
-      "gatedSources": [
-        "merHighlights"
-      ],
-      "interaction": {
-        "required": false,
-        "kind": "inspect",
-        "target": "outcrop",
-        "prompt": "Tap the outcrop!",
-        "label": "Inspect outcrop",
-        "fallbackLabel": "Inspect outcrop",
-        "at": "afterLine",
-        "aria": "Inspect the outcrop up close"
-      }
+      "id": "op-imagine", "chapter": "op",
+      "title": "Imagine the past",
+      "text": "Take a moment to look at that ground. What might this place have looked like when it was wet?",
+      "lead": 0.5, "hold": 2.6, "shot": "outcropHold",
+      "emphasis": { "target": "outcrop", "at": 0 },
+      "neo": { "action": "inspect", "target": "outcrop", "expr": "thoughtful", "side": "left" },
+      "labels": [ { "at": 0.4, "text": "Layered rock and spheres · illustration", "anchor": "outcrop", "sourceIds": ["opportunity", "merHighlights"] } ],
+      "inspect": { "label": "Inspect outcrop", "target": "outcrop", "at": 0 },
+      "sourceIds": ["opportunity", "merHighlights"]
     },
     {
-      "id": "op-eagle",
-      "chapter": "op",
-      "title": "Out of Eagle Crater",
-      "text": "That’s Eagle Crater behind us. See where we started? Opportunity climbed out and headed toward Endurance Crater.",
-      "lead": 3.0,
-      "hold": 20.5,
-      "shot": "climb",
+      "id": "op-eagle", "chapter": "op",
+      "title": "Beyond Eagle",
+      "text": "Opportunity was built to work for ninety Martian days. We call them sols. When sol ninety came, there was still plenty to investigate. So Opportunity kept rolling, out of Eagle Crater and onward.",
+      "lead": 0.6, "hold": 0.8, "shot": "climb",
       "rover": [
-        {
-          "from": 0,
-          "to": 3,
-          "start": 0.5,
-          "end": 11.5
-        },
-        {
-          "from": 3,
-          "to": 5,
-          "start": 15.0,
-          "end": 30.0
-        }
+        { "from": 0, "to": 3, "start": 2.0, "end": 9.8 },
+        { "from": 3, "to": 5, "start": 10.0, "end": 20.8 }
       ],
-      "neo": {
-        "action": "track",
-        "target": "rover",
-        "expr": "smile",
-        "side": "right"
+      "counter": {
+        "label": "Mission day (sol)", "note": "Planned mission: 90 sols",
+        "keys": [
+          { "at": { "mark": "We call them sols" }, "n": 1 },
+          { "at": { "mark": "When sol ninety" }, "n": 90 },
+          { "at": { "mark": "So Opportunity kept" }, "n": 91 },
+          { "at": 20.8, "n": 140 }
+        ],
+        "transitionAt": { "mark": "So Opportunity kept" },
+        "transition": "Time passes · beyond sol 90 · schematic"
       },
+      "neo": { "action": "track", "target": "rover", "expr": "smile", "side": "right" },
       "labels": [
-        {
-          "at": 11.0,
-          "text": "Eagle Crater exit",
-          "anchor": "eagleExit",
-          "sourceIds": [
-            "opportunity"
-          ]
-        },
-        {
-          "at": 20.0,
-          "key": "opSeparation",
-          "anchor": "endurance"
-        }
+        { "at": 9.6, "text": "Eagle Crater exit", "anchor": "eagleExit", "sourceIds": ["opportunity"] },
+        { "at": 14.0, "key": "opSeparation", "anchor": "endurance" }
       ],
-      "still": {
-        "mission": "opportunity",
-        "index": 0
-      },
-      "sourceIds": [
-        "opportunity"
-      ],
-      "interaction": {
-        "required": false,
-        "kind": "inspect",
-        "target": "eagleCrater",
-        "prompt": "Look back at Eagle Crater!",
-        "label": "Look back",
-        "fallbackLabel": "Look back",
-        "at": 12.0,
-        "aria": "Look back at Eagle Crater"
-      }
+      "inspect": { "label": "Look back at Eagle Crater", "target": "eagleCrater", "at": 9.8 },
+      "still": { "mission": "opportunity", "index": 0 },
+      "sourceIds": ["opportunity"]
     },
     {
-      "id": "op-distance",
-      "chapter": "op",
-      "title": "Lifetime distances",
-      "text": "You’ve seen one early drive. Over its lifetime, Opportunity traveled just over forty-five kilometers. For a time, that was farther than any rover had driven off Earth.",
-      "lead": 2.0,
-      "hold": 8.0,
-      "shot": "compare",
-      "neo": {
-        "action": "present",
-        "target": "card",
-        "expr": "smile",
-        "side": "left"
-      },
+      "id": "op-distance", "chapter": "op",
+      "title": "A much longer journey",
+      "text": "Those six wheels carried Opportunity for more than fourteen years. It traveled 45.16 kilometers, farther than a marathon. Every new stretch of ground gave the team another place to look.",
+      "lead": 0.8, "hold": 1.4, "shot": "compare", "cut": true,
+      "rover": [ { "from": 5, "to": 6, "start": 0.4, "end": 9.4 } ],
+      "banner": "Time passes · 2004 → 2018 · schematic route",
+      "neo": { "action": "present", "target": "rover", "expr": "smile", "side": "left" },
       "cards": [
-        {
-          "at": 1.0,
-          "key": "compareOdometers"
-        },
-        {
-          "at": 9.0,
-          "key": "opRecord"
-        }
+        { "at": { "mark": "more than fourteen years" }, "key": "opYears" },
+        { "at": { "mark": "45.16" }, "key": "opOdometer" }
       ],
-      "sourceIds": [
-        "opportunity",
-        "spirit"
-      ]
+      "sourceIds": ["opportunity"]
     },
     {
-      "id": "op-final",
-      "chapter": "op",
-      "title": "Later in the mission",
-      "ending": true,
-      "late": true,
-      "text": "A planet-wide dust storm darkened the sky here in Perseverance Valley. Less sunlight reached Opportunity’s solar panels. On June 10, 2018, Earth received its final transmission.",
-      "lead": 6.0,
-      "hold": 14.0,
-      "shot": "lateOpp",
-      "cut": true,
-      "banner": "Later in the mission · Perseverance Valley · illustration",
-      "neo": {
-        "action": "reflect",
-        "target": "rover",
-        "expr": "quiet",
-        "side": "left"
-      },
+      "id": "op-final", "chapter": "op",
+      "title": "The sky darkens",
+      "late": true, "ending": true, "cut": true,
+      "text": "Then a huge dust storm spread across Mars. Here in Perseverance Valley, too little sunlight reached Opportunity’s solar panels. Its last signal reached Earth on June 10, 2018. The team called again and kept trying for months. NASA ended the mission on February 13, 2019.",
+      "lead": 0.8, "hold": 1.4, "shot": "lateOpp",
+      "mood": { "name": "storm", "from": 0.6, "to": { "mark": "too little sunlight" } },
+      "pulses": { "from": 0.6, "until": { "mark": "The team called", "plus": -0.6 } },
+      "banner": "2018 · Perseverance Valley · later in the mission · illustration",
+      "neo": { "action": "reflect", "target": "rover", "expr": "quiet", "side": "left" },
       "labels": [
-        {
-          "at": 3.0,
-          "key": "opStorm",
-          "anchor": "sky"
-        }
+        { "at": 0.6, "key": "opStorm", "anchor": "sky", "until": { "mark": "Here in Perseverance" } },
+        { "at": { "mark": "Here in Perseverance" }, "text": "Perseverance Valley · 2018", "anchor": "rover", "sourceIds": ["opportunity"] }
       ],
       "cards": [
-        {
-          "at": 15.0,
-          "key": "opFinalDate"
-        }
+        { "at": { "mark": "June 10, 2018" }, "key": "opFinalDate" },
+        { "at": { "mark": "NASA ended" }, "key": "opClosure" }
       ],
-      "sourceIds": [
-        "opportunity"
-      ]
+      "sourceIds": ["opportunity"]
     },
     {
-      "id": "op-image",
-      "chapter": "op",
-      "title": "Last image",
-      "ending": true,
-      "late": true,
-      "approval": "opImage",
-      "requiresAsset": "opportunityLastImage",
-      "text": "This incomplete picture was the last data it sent.",
-      "lead": 2.0,
-      "hold": 6.0,
-      "shot": "lateOpp",
-      "neo": {
-        "action": "reflect",
-        "target": "card",
-        "expr": "quiet",
-        "side": "left"
-      },
-      "fallback": "skip",
-      "sourceIds": [
-        "opportunity"
+      "id": "op-legacy", "chapter": "op",
+      "title": "Opportunity’s contribution",
+      "late": true, "ending": true,
+      "text": "Opportunity is silent today. But it helped reveal a Mars where water once changed the rocks beneath its wheels. I keep coming back to those tiny stones in Eagle Crater. Opportunity had only just arrived, and a clue to an ancient world was already waiting beside it.",
+      "lead": 0.8, "hold": 2.0, "shot": "legacyOP",
+      "archiveAt": { "mark": "I keep coming back", "plus": -0.2 },
+      "mood": { "name": "storm", "from": 0, "to": 0.01, "level": 0.35 },
+      "neo": { "action": "reflect", "target": "rover", "expr": "quiet", "side": "left" },
+      "labels": [ { "at": { "mark": "I keep coming back" }, "text": "Archive view · illustration · Eagle Crater spheres", "anchor": "outcrop", "sourceIds": ["opportunity", "merHighlights"] } ],
+      "cards": [
+        { "at": 0.4, "key": "opSilent" },
+        { "at": { "mark": "But it helped" }, "key": "opContribution" }
       ],
-      "gatedSources": [
-        "oppLastImage"
-      ]
+      "sourceIds": ["opportunity", "merHighlights"]
     },
+
     {
-      "id": "outro",
-      "chapter": "outro",
-      "title": "Three sites",
-      "text": "Sojourner’s pebbles gave us a clue about flowing water. Spirit and Opportunity found more evidence that water stayed on the surface long ago. Their radios are quiet now. We can still look at what they found.",
-      "lead": 3.0,
-      "hold": 4.0,
-      "view": "globe",
-      "globe": {
-        "from": "current",
-        "to": "home"
-      },
+      "id": "outro", "chapter": "outro",
+      "title": "Not forgotten",
+      "text": "Their machines are quiet now, but they haven’t been forgotten. Their pictures and measurements changed how we understand Mars, and those contributions stay with us.",
+      "lead": 0.8, "hold": 1.0, "view": "globe",
+      "globe": { "from": "current", "to": "home" },
       "highlightSites": true,
-      "neo": {
-        "action": "farewell",
-        "target": "viewer",
-        "expr": "smile",
-        "side": "right",
-        "farewellAt": 16.0
-      },
-      "sourceIds": [
-        "mer",
-        "pathfinder"
-      ]
+      "neo": { "action": "present", "target": "card", "expr": "smile", "side": "right" },
+      "cards": [
+        { "at": 0.4, "key": "outroMontage" },
+        { "at": { "mark": "Their pictures" }, "key": "outroFindings" }
+      ],
+      "sourceIds": ["pathfinder", "spirit", "opportunity", "mer"]
+    },
+    {
+      "id": "outro-future", "chapter": "outro",
+      "title": "An imagined visit",
+      "text": "I wonder what a future explorer could learn by visiting them. A close look might show how their materials and parts have endured the Martian years, helping us design the next rovers.",
+      "lead": 0.5, "hold": 1.0, "view": "globe",
+      "highlightSites": true,
+      "neo": { "action": "present", "target": "card", "expr": "thoughtful", "side": "right" },
+      "cards": [ { "at": 0.2, "key": "outroFuture" } ],
+      "sourceIds": ["mer"]
+    },
+    {
+      "id": "outro-questions", "chapter": "outro",
+      "title": "Open questions",
+      "text": "Could any stored data survive? Could any part ever work again? We would have to find out what condition it was in first. For now, we can keep exploring what they already sent home.",
+      "lead": 0.4, "hold": 1.0, "view": "globe",
+      "highlightSites": true,
+      "neo": { "action": "present", "target": "card", "expr": "thoughtful", "side": "right" },
+      "cards": [
+        { "at": 0.2, "key": "outroFuture" },
+        { "at": 0.4, "key": "outroQuestions" }
+      ],
+      "sourceIds": ["mer"]
+    },
+    {
+      "id": "outro-farewell", "chapter": "outro",
+      "title": "Thanks for following",
+      "text": "I’m Neo. Thanks for following their tracks with me.",
+      "lead": 0.4, "hold": 2.2, "view": "globe",
+      "highlightSites": true,
+      "neo": { "action": "farewell", "target": "viewer", "expr": "smile", "side": "right", "farewellAt": 0.3 },
+      "sourceIds": ["pathfinder", "spirit", "opportunity"]
     }
-  ],
-  "gatedSources": {
-    "pfPanorama": {
-      "title": "Mars Pathfinder landing site and surroundings",
-      "url": "https://science.nasa.gov/photojournal/mars-pathfinder-landing-site-and-surroundings/"
-    },
-    "jplTroy": {
-      "title": "NASA/JPL: soil at Troy",
-      "url": "https://www.jpl.nasa.gov/news/nasa-trapped-mars-rover-finds-evidence-of-subsurface-water/"
-    },
-    "jplClosure": {
-      "title": "NASA/JPL: Spirit completes mission",
-      "url": "https://www.jpl.nasa.gov/news/nasas-spirit-rover-completes-mission-on-mars/"
-    },
-    "merHighlights": {
-      "title": "MER science highlights",
-      "url": "https://science.nasa.gov/mission/mars-exploration-rovers-spirit-and-opportunity/science-highlights/"
-    },
-    "oppLastImage": {
-      "title": "Opportunity's last message",
-      "url": "https://science.nasa.gov/resource/opportunitys-last-message/"
-    }
-  }
+  ]
 }

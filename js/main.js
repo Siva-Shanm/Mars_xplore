@@ -32,6 +32,24 @@ const els = {
   overlays: { cards: $('#tour-cards'), banner: $('#tour-banner'), neoTag: $('#neo-tag') },
 }
 
+// First-visit entry: Explore with Neo is the recommended start; free exploration appears on
+// the landing screen once the visitor has entered Neo's tour (stored per browser).
+const TRIED_KEY = 'marsxplore.triedNeo'
+let triedMemory = false
+function hasTriedNeo() {
+  try { return triedMemory || localStorage.getItem(TRIED_KEY) === '1' } catch { return triedMemory }
+}
+function markTriedNeo() {
+  triedMemory = true
+  try { localStorage.setItem(TRIED_KEY, '1') } catch { /* storage unavailable: memory only */ }
+  syncEntry()
+}
+function syncEntry() {
+  const tried = hasTriedNeo() || !state?.tourData
+  els.btnFree.hidden = !tried
+  document.querySelector('.entry')?.classList.toggle('is-first', !tried)
+}
+
 const reducedMQ = matchMedia('(prefers-reduced-motion: reduce)')
 const state = {
   data: null,
@@ -92,7 +110,7 @@ async function fetchJson(rel) {
 
 async function loadData() {
   els.dataError.hidden = true
-  const [rovers, assets, tourJson] = await Promise.allSettled([fetchJson('../data/rovers.json'), fetchJson('../data/assets.json'), fetchJson('../data/tour.json')])
+  const [rovers, assets, tourJson, audioJson] = await Promise.allSettled([fetchJson('../data/rovers.json'), fetchJson('../data/assets.json'), fetchJson('../data/tour.json'), fetchJson('../audio/neo/manifest.json')])
   try {
     if (rovers.status === 'rejected') throw rovers.reason
     state.data = validateRovers(rovers.value)
@@ -129,8 +147,11 @@ async function loadData() {
   state.tourData = null
   try {
     if (tourJson.status === 'rejected') throw tourJson.reason
-    state.tourData = buildTour(tourJson.value, state.data, { assets: {} })
-    for (const sk of state.tourData.skipped) console.info('[tour] optional cue', sk.id, '→', sk.fallback, '·', sk.reason)
+    if (audioJson.status === 'rejected') console.warn('[audio] Neo narration manifest unavailable; captions only', audioJson.reason)
+    state.tourData = buildTour(tourJson.value, state.data, { audio: audioJson.status === 'fulfilled' ? audioJson.value : null })
+    const spoken = [...state.tourData.chapters.values()].flatMap((ch) => ch.cues).filter((c) => c.text)
+    const missing = spoken.filter((c) => !c.audio).map((c) => c.id)
+    if (missing.length) console.warn('[audio] cues without recorded narration (captions only):', missing.join(', '))
   } catch (err) {
     console.error('[tour]', err)
     setStatus('tour', 'Neo’s tour is unavailable · the globe and mission details still work', 'warn')
@@ -155,6 +176,7 @@ async function loadData() {
   new EvidenceView({ root: els.evidence, data: state.data, onShow: showEvidence })
   state.panel.setGlobeAvailable(!!state.globe)
   renderNav()
+  syncEntry()
   return true
 }
 
@@ -220,20 +242,39 @@ function chapterFor(missionId) {
   return null
 }
 
-function watchWithNeo(missionId) {
-  const ch = chapterFor(missionId)
-  if (!ch || !state.guide) return
+/** Start a guided run inside the click; on failure, offer free exploration instead. */
+function enterGuide(fn) {
+  if (!state.guide) { guideFailed(new Error('tour data unavailable')); return }
+  markTriedNeo()
   state.globe?.cancelFlight()
-  state.guide.start(ch, { withIntro: false })
+  try {
+    fn(state.guide)
+  } catch (err) {
+    guideFailed(err)
+    return
+  }
   els.stage.scrollIntoView({ block: 'start', behavior: state.reducedMotion ? 'auto' : 'smooth' })
 }
 
+function guideFailed(err) {
+  console.error('[tour] could not start', err)
+  try { state.guide?.exit({ silent: true }) } catch { /* already closed */ }
+  markTriedNeo()
+  state.guideFailed = true // keep this message even if the globe finishes loading afterwards
+  stageMessage('Neo’s guided tour couldn’t start. You can still explore the globe and every mission yourself.', { label: 'Explore the globe yourself', run: () => { state.guideFailed = false; stageMessage(null); exploreGlobe() } })
+  els.stageMsg.querySelector('button')?.focus()
+  announce('Neo’s tour couldn’t start. Explore the globe yourself instead.')
+}
+
+function watchWithNeo(missionId) {
+  const ch = chapterFor(missionId)
+  if (!ch) return
+  enterGuide((g) => g.start(ch, { withIntro: false }))
+}
+
 function startExpedition() {
-  if (!state.guide) return
   if (state.panel?.isOpen) closePanel()
-  state.globe?.cancelFlight()
-  state.guide.startExpedition()
-  els.stage.scrollIntoView({ block: 'start', behavior: state.reducedMotion ? 'auto' : 'smooth' })
+  enterGuide((g) => g.startExpedition())
 }
 
 function exploreGlobe() {
@@ -277,6 +318,7 @@ function setGlobeControlsEnabled(on) {
 function startGlobe() {
   const mod = state.globeModule
   if (!mod) return
+  const firstLoad = !state.globe && !state.globeFailedOnce
   if (state.globe) { state.globe.dispose(); state.globe = null; els.poi.replaceChildren() }
   try {
     const globe = new mod.GlobeRenderer({
@@ -293,7 +335,7 @@ function startGlobe() {
         onCalloutMode: (mode) => els.tour.classList.toggle('label-floating', mode === 'float'),
         onInspectDrag: (dx, dy) => state.guide?.inspectDrag(dx, dy),
         onTourLayout: (l) => state.guide?.layout(l),
-        onStageTap: () => state.guide?.actOnOffer('canvas'),
+        onStageTap: () => state.guide?.satisfyCheckpoint('canvas'),
         onNeoStatus: (s) => { if (s !== 'full') console.warn('[neo] rendering:', s) },
         onSelect: (id, trigger, el) => selectMission(id, trigger, el),
         onStatus: (key, text, level, action) => setStatus(key, text, level, action),
@@ -308,10 +350,14 @@ function startGlobe() {
     // Development hook for landmark/registration checks: ?debug exposes the renderer.
     if (new URLSearchParams(location.search).has('debug')) window.__globe = globe
     globe.setMotion({ reducedMotion: state.reducedMotion, paused: state.motionPaused })
-    stageMessage(null)
+    if (!state.guideFailed) stageMessage(null)
     setGlobeControlsEnabled(true)
+    // Prewarm Neo (procedural, lightweight) so he appears the moment the tour starts.
+    const warm = () => { try { globe.prewarmNeo() } catch (err) { console.warn('[neo] prewarm failed', err) } }
+    if ('requestIdleCallback' in window) requestIdleCallback(warm, { timeout: 1500 }); else setTimeout(warm, 300)
     if (state.guide?.active) {
-      state.guide.resume3D()
+      // Tour started before the globe finished loading: attach the 3D view and keep playing.
+      state.guide.resume3D({ keepPlaying: firstLoad })
     } else if (state.selectedId) {
       globe.setSelected(state.selectedId)
       globe.flyTo(state.selectedId)
@@ -323,6 +369,7 @@ function startGlobe() {
 
 function globeFailed(err, canRetry) {
   console.error('[globe]', err)
+  state.globeFailedOnce = true
   try { state.globe?.dispose() } catch { /* already torn down */ }
   state.globe = null
   els.poi.replaceChildren()
@@ -383,7 +430,6 @@ $('#btn-data-retry').addEventListener('click', async () => {
 })
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return
-  if (state.guide?.panelOpen) { e.preventDefault(); state.guide.togglePanel(false); return }
   if (state.guide?.inspect) { e.preventDefault(); state.guide.closeInspect(); return }
   if (state.guide?.active) { e.preventDefault(); state.guide.exit(); return }
   if (state.panel?.isOpen) { e.preventDefault(); closePanel() }
@@ -393,6 +439,7 @@ document.addEventListener('keydown', (e) => {
 
 async function boot() {
   applyMotion()
+  syncEntry()
   setGlobeControlsEnabled(false)
   const modules = Promise.allSettled([import('./GlobeRenderer.js'), import('gsap')])
   await loadData()

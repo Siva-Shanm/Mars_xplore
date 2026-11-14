@@ -34,8 +34,9 @@ export class PlaybackClock {
   }
 
   play() {
+    // Playing during a seek glide lands on the glide's target (not wherever it had reached).
+    if (this.seekTween) { this.time = this.seekTween.to; this.seekTween = null }
     if (this.time >= this.duration - 1e-3) this.time = 0
-    this.seekTween = null
     this.ended = false
     this.playing = true
   }

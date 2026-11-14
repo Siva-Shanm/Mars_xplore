@@ -24,7 +24,7 @@ const FLY_RADIUS = 2.6
 const FACING_TOLERANCE = 0.08
 const ROVER_OFFSET = 0.05 // rad south of the marker, so the enlarged rover never hides it
 const ROVER_DISPLAY = 0.03 // globe units per rover height: enlarged for visibility
-const FADE_MS = 240
+const FADE_MS = 190 // globe ↔ surface fade, was 240 ms (Round 2: −20%)
 const CLOSE_RADIUS = 1.32
 
 const _v = new THREE.Vector3()
@@ -506,6 +506,12 @@ export class GlobeRenderer {
 
   // ------------------------------------------------------------ guided tour
 
+  /** Build Neo ahead of time (idle callback) so the tour shows him on the first frame. */
+  prewarmNeo() {
+    if (this.neoView) return
+    try { this.neoView = new NeoView() } catch (err) { console.warn('[neo] unavailable', err); this.neoView = null }
+  }
+
   /** Enter tour mode: OrbitControls off, camera driven by the tour playhead. */
   beginTour() {
     if (this.view !== 'tour') this.savedPose = { pos: this.camera.position.clone(), target: this.controls.target.clone() }
@@ -542,13 +548,13 @@ export class GlobeRenderer {
   }
 
   /** Build (or reuse) the illustrative stage for a chapter. Old stages are disposed. */
-  loadTourStage(chapterId, run, approvals) {
+  loadTourStage(chapterId, run) {
     if (this.tourStage && this.tourStage.id === chapterId && this.tourStage.run === run) return this.tourStage
     this.tourStage?.dispose()
     this.tourStage = null
     if (!['pf', 'sp', 'op'].includes(chapterId)) return null
     const small = Math.min(this.size.w, this.size.h) < 560
-    this.tourStage = new TourStage({ chapterId, run, library: this.library, approvals, quality: { shadows: !small, segments: small ? 110 : 170 } })
+    this.tourStage = new TourStage({ chapterId, run, library: this.library, quality: { shadows: !small, segments: small ? 110 : 170 } })
     this.tourStage.resize(this.size.w, this.size.h)
     return this.tourStage
   }
@@ -652,8 +658,7 @@ export class GlobeRenderer {
         hotspot = { x: sp?.x ?? 0, y: sp?.y ?? 0, visible: !!(sp && sp.on && !stage.occluded(a)) }
       }
     }
-    const neoRect = nv && fs.neo ? { ...nv.rect, head: nv.headScreen() } : null
-    this.cb.onTourLayout?.({ neoRect, subjects, hotspot, size: this.size })
+    this.cb.onTourLayout?.({ neoRect: nv && fs.neo ? nv.rect : null, subjects, hotspot, size: this.size })
   }
 
   /** Did a canvas tap hit the target the tour is waiting for? */

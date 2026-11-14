@@ -16,6 +16,17 @@ const lerp = THREE.MathUtils.lerp
 function rng(seed) { let s = seed >>> 0; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296) }
 
 const LATE = new THREE.Vector3(0, 0, 900) // separate "Later in the mission" location
+// Round 2: in-scene motion and reveals run 1.12× faster (applied once, here; data-driven
+// rover segments are already authored at the new speed and are NOT scaled again).
+const M = 1 / 1.12
+const BLEND = 1.12 // camera blend between cues, was 1.4 s (−20%)
+// Continuous ground (Round 2 terrain fix): each local patch fades into a flat edge height
+// inside its inscribed circle, and one far-ground ring sits well below that edge, so no
+// two surfaces share a depth (the old overlap flickered as a square "checkered" patch).
+const EDGE_Y = -0.4
+const FAR_Y = -1.0
+const RIM_INNER = 100 // Gusev rim ring: beyond the 140-unit patch's corners (99)
+const RIM_OUTER = 470
 
 // ------------------------------------------------------------------ terrain
 
@@ -42,7 +53,8 @@ const WORLDS = {
 function makeHeight(w) {
   return (x, z) => {
     let h = w.noise * (Math.sin(x * 0.31 + Math.cos(z * 0.27) * 1.3) * 0.55 + Math.sin(z * 0.19 - x * 0.13) * 0.35 +
-      Math.sin((x + z) * 0.71) * 0.12 + Math.sin(x * 1.7 - z * 1.3) * 0.05)
+      // Domain-warped small terms (plain sin(x+z) terms tiled into a visible grid of dimples).
+      Math.sin(x * 0.73 + 0.9 * Math.sin(z * 0.41)) * 0.08 + Math.sin(z * 1.37 - x * 0.53 + Math.sin(x * 0.29) * 1.4) * 0.04)
     for (const [fx, fz, fr] of w.flat) h *= 1 - Math.exp(-((x - fx) ** 2 + (z - fz) ** 2) / (2 * fr * fr))
     for (const c of w.craters) {
       const r = Math.hypot(x - c.cx, z - c.cz) / c.R
@@ -51,6 +63,51 @@ function makeHeight(w) {
     for (const k of w.hills) h += k.h * Math.exp(-((x - k.cx) ** 2 + (z - k.cz) ** 2) / (2 * k.sigma * k.sigma))
     return h
   }
+}
+
+/** Smooth 2D value noise (hashed lattice values, quintic blend): irregular, no visible grid. */
+function hash2(i, j) { const s = Math.sin(i * 127.1 + j * 311.7) * 43758.5453; return s - Math.floor(s) }
+function valueNoise(x, z) {
+  const i = Math.floor(x)
+  const j = Math.floor(z)
+  const fx = x - i
+  const fz = z - j
+  const u = fx * fx * fx * (fx * (fx * 6 - 15) + 10)
+  const v = fz * fz * fz * (fz * (fz * 6 - 15) + 10)
+  const a = hash2(i, j)
+  const b = hash2(i + 1, j)
+  const c = hash2(i, j + 1)
+  const d = hash2(i + 1, j + 1)
+  return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v
+}
+/** Ground tone in 0..1: three rotated octaves of value noise. */
+function groundTone(x, z) {
+  const r1x = x * 0.8 + z * 0.6
+  const r1z = -x * 0.6 + z * 0.8
+  return 0.55 * valueNoise(x * 0.09, z * 0.09) + 0.3 * valueNoise(r1x * 0.23 + 17, r1z * 0.23 - 5) + 0.15 * valueNoise(x * 0.61 - 9, z * 0.61 + 31)
+}
+
+/** Circular edge fade: unchanged inside 0.36·size, flat EDGE_Y beyond 0.48·size (no square rim). */
+function fadeEdges(h, cx, cz, size) {
+  const r0 = size * 0.36
+  const r1 = size * 0.48
+  return (x, z) => {
+    const f = smooth((Math.hypot(x - cx, z - cz) - r0) / (r1 - r0))
+    return f <= 0 ? h(x, z) : lerp(h(x, z), EDGE_Y, f)
+  }
+}
+
+/** Fade weight toward the patch edge (for blending vertex colour into the far-ground colour). */
+const edgeWeight = (x, z, cx, cz, size) => smooth((Math.hypot(x - cx, z - cz) - size * 0.36) / (size * 0.12))
+
+/** Flat far ground under and around a patch, below its faded edge, so depths never coincide. */
+function farRing(cx, cz, inner, outer, color) {
+  const geo = new THREE.RingGeometry(inner, outer, 96, 1)
+  geo.rotateX(-Math.PI / 2)
+  geo.translate(cx, FAR_Y, cz)
+  const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color, roughness: 1 }))
+  mesh.receiveShadow = false
+  return mesh
 }
 
 // Late-mission patches (local coordinates around LATE).
@@ -167,18 +224,17 @@ const _m = new THREE.Matrix4()
 
 export class TourStage {
   /**
-   * @param {{chapterId, run, library, quality, approvals}} o
+   * @param {{chapterId, run, library, quality}} o
    * run: chapterRun() output (cues with absolute start times).
    */
-  constructor({ chapterId, run, library, quality = { shadows: true, segments: 170 }, approvals = {} }) {
+  constructor({ chapterId, run, library, quality = { shadows: true, segments: 170 } }) {
     this.id = chapterId
     this.run = run
     this.library = library
     this.quality = quality
-    this.approvals = approvals
     this.cueStart = Object.fromEntries(run.cues.map((c) => [c.id, c]))
     this.world = WORLDS[chapterId]
-    this.h = makeHeight(this.world)
+    this.h = fadeEdges(makeHeight(this.world), this.world.center[0], this.world.center[1], this.world.size)
     this.scene = new THREE.Scene()
     this.camera = new THREE.PerspectiveCamera(45, 1, 0.05, 600)
     this.pendingSwap = false
@@ -214,31 +270,21 @@ export class TourStage {
 
     this.terrain = this._terrainMesh(this.h, w.center[0], w.center[1], w.size, this.quality.segments, w)
     scene.add(this.terrain)
-    // Distant ground so wide and orbital shots never show the edge of the local patch.
-    // It is a frame AROUND the patch (never under it): a full plane here used to cut
-    // through Eagle, Endurance and Bonneville craters and hide the rover on the floor.
-    const farMat = new THREE.MeshStandardMaterial({ color: w.base, roughness: 1 })
-    const half = w.size / 2
-    const ext = 1200
-    const inset = 1.5 // tuck slightly under the patch edge so no seam shows
-    for (const [cx, cz, sx, sz] of [
-      [w.center[0], w.center[1] - half - ext / 2 + inset, w.size + 2 * ext, ext],
-      [w.center[0], w.center[1] + half + ext / 2 - inset, w.size + 2 * ext, ext],
-      [w.center[0] - half - ext / 2 + inset, w.center[1], ext, w.size],
-      [w.center[0] + half + ext / 2 - inset, w.center[1], ext, w.size],
-    ]) {
-      const far = new THREE.Mesh(new THREE.PlaneGeometry(sx, sz), farMat)
-      far.rotation.x = -Math.PI / 2
-      far.position.set(cx, -0.45, cz)
-      far.name = 'farGround'
-      scene.add(far)
-    }
-    if (w.rim) scene.add(this._rimMesh(w))
+    // Distant ground so wide and orbital shots never show the edge of the local patch. It
+    // starts inside the faded patch edge (hidden 0.6 below it) and, at Gusev, stops where
+    // the crater-rim ring begins instead of running through it.
+    const inner = w.size * 0.44
+    if (w.rim) {
+      scene.add(farRing(w.center[0], w.center[1], inner, RIM_INNER, w.base))
+      scene.add(this._rimMesh(w))
+      scene.add(farRing(w.rim.cx, w.rim.cz, RIM_OUTER, 560, w.base))
+    } else scene.add(farRing(w.center[0], w.center[1], inner, 560, w.base))
 
     if (this.id === 'pf') this._buildPF()
     else if (this.id === 'sp') this._buildSP()
     else this._buildOP()
 
+    this._buildPulses()
     this._rocks(this.terrain, this.h, w.center, w.size, w.rocks, this.avoid || [])
   }
 
@@ -257,9 +303,12 @@ export class TourStage {
       const z = pos.getZ(i)
       const y = h(x, z)
       pos.setY(i, y)
-      const k = 0.5 + 0.5 * Math.sin(x * 0.9 + z * 0.4) * Math.cos(z * 0.7 - x * 0.2)
-      tmp.copy(base).lerp(k > 0.5 ? light : dark, Math.abs(k - 0.5) * 0.9)
-      if (y < -0.3) tmp.lerp(dark, Math.min(0.28, -y * 0.14))
+      // Irregular mottled tone from value noise (the old sin·cos product formed a regular
+      // checkerboard of light and dark cells); fades to the far-ground colour at the edge.
+      const k = groundTone(x, z)
+      tmp.copy(base).lerp(k > 0.5 ? light : dark, Math.min(1, Math.abs(k - 0.5) * 1.3))
+      if (y < -0.3 && y > EDGE_Y + 0.05) tmp.lerp(dark, Math.min(0.6, -y * 0.3))
+      tmp.lerp(base, edgeWeight(x, z, cx, cz, size))
       col.set([tmp.r, tmp.g, tmp.b], i * 3)
     }
     geo.setAttribute('color', new THREE.BufferAttribute(col, 3))
@@ -272,7 +321,9 @@ export class TourStage {
 
   _rimMesh(w) {
     const { cx, cz, r, h: rh, w: rw } = w.rim
-    const geo = new THREE.RingGeometry(68, 470, 96, 14)
+    // Starts beyond the local patch's corners (the old ring began at 68, inside the square
+    // patch, and z-fought with it); its foot sits at the far-ground height.
+    const geo = new THREE.RingGeometry(RIM_INNER, RIM_OUTER, 96, 14)
     geo.rotateX(-Math.PI / 2)
     const pos = geo.attributes.position
     for (let i = 0; i < pos.count; i++) {
@@ -280,11 +331,12 @@ export class TourStage {
       const z = pos.getZ(i)
       const rr = Math.hypot(x, z)
       const a = Math.atan2(z, x)
-      pos.setY(i, rh * Math.exp(-(((rr - r) / rw) ** 2)) * (0.75 + 0.25 * Math.sin(a * 7)) - 0.6 + Math.max(0, 1 - (rr - 68) / 30) * 0.6)
+      const foot = smooth((rr - RIM_INNER) / 30) * (1 - smooth((rr - (RIM_OUTER - 30)) / 30))
+      pos.setY(i, FAR_Y + foot * rh * Math.exp(-(((rr - r) / rw) ** 2)) * (0.75 + 0.25 * Math.sin(a * 7)))
     }
     geo.translate(cx, 0, cz)
     geo.computeVertexNormals()
-    return new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: 0x8e5236, roughness: 1 }))
+    return new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: w.base, roughness: 1 })) // same tone as the ground: no visible seam
   }
 
   _rocks(mesh, h, center, size, count, avoid) {
@@ -345,8 +397,6 @@ export class TourStage {
   _placeRover(inst) {
     if (this.rover) this.roverHolder.remove(this.rover.root)
     this.rover = inst
-    // Wheel footprint (half track, half wheelbase) for terrain contact.
-    inst.footprint = inst.kind === 'sojourner' ? { W: 0.235, L: 0.22 } : { W: 0.53, L: 0.606 }
     inst.root.traverse((o) => { if (o.isMesh) o.castShadow = this.quality.shadows })
     this.roverHolder.add(inst.root)
   }
@@ -360,14 +410,13 @@ export class TourStage {
     this.lander = L
     this.bounceA = new THREE.Vector3(-26, 0, -14)
     this.bounceB = new THREE.Vector3(0, 0, 0)
-    const bc = this.cueStart['pf-bounce']
     const count = 15
     const H = []
     const D = []
     for (let k = 0; k < count; k++) { H.push(3.6 * Math.pow(0.8, k)); D.push(Math.sqrt(H[k])) }
     const dSum = D.reduce((a, b) => a + b, 0)
-    const t0 = 0.6
-    const t1 = 11.5
+    const t0 = 0.6 * M
+    const t1 = 11.5 * M
     this.bounces = []
     let tc = t0
     let f = 0
@@ -377,7 +426,7 @@ export class TourStage {
       this.bounces.push({ t0: tc, t1: tc + dur, f0: f, f1: f + df, h: H[k] })
       tc += dur; f += df
     }
-    this.bounceRoll = [t1, 14.2]
+    this.bounceRoll = [t1, 14.2 * M]
     const span2 = this.bounceB.clone().sub(this.bounceA)
     this.bounceDir = span2.clone().setY(0).normalize()
     this.bounceLen = span2.length()
@@ -391,7 +440,6 @@ export class TourStage {
     }
     this.bounceTrace = revealTube(trace, 0xf4fbff, 0.06)
     this.scene.add(this.bounceTrace)
-    void bc
 
     // Sojourner: petal → ramp top → ramp foot → pebbles (s=3) → dust area (s=4).
     const foot = L.rampFoot.clone()
@@ -470,14 +518,21 @@ export class TourStage {
     this.scene.add(this.clouds)
     this.anchors.clouds = new THREE.Vector3(-14, 34, -30)
 
-    // Signal pulses toward Earth.
+    this.anchors.site = new THREE.Vector3(0, 0.6, 0)
+    this.anchors.tracks = this.route.pointAt(3.2, new THREE.Vector3()).add(new THREE.Vector3(0, 0.3, 0))
+  }
+
+  /** Signal pulses rising toward Earth (lander in Pathfinder, the rover later in the MER chapters). */
+  _buildPulses() {
     this.pulses = new THREE.Group()
     for (let i = 0; i < 4; i++) {
       const ring = new THREE.Mesh(new THREE.TorusGeometry(0.5, 0.05, 8, 40), new THREE.MeshBasicMaterial({ color: 0x8ff6ff, transparent: true, opacity: 0, fog: false }))
       this.pulses.add(ring)
     }
     this.scene.add(this.pulses)
-    this.anchors.site = new THREE.Vector3(0, 0.6, 0)
+    // Sojourner → Pathfinder relay: a small bright packet travelling to the lander.
+    this.packet = new THREE.Mesh(new THREE.SphereGeometry(0.09, 12, 8), new THREE.MeshBasicMaterial({ color: 0xbfffff, transparent: true, opacity: 0, fog: false }))
+    this.scene.add(this.packet)
   }
 
   _buildDustSample() {
@@ -583,9 +638,10 @@ export class TourStage {
     this._proxy('specimen', new THREE.SphereGeometry(0.95, 12, 8), spec.position)
 
     // Later in the mission: soft-soil patch, separate location (no connecting track).
-    const lh = (x, z) => lateHeight.sp(x - LATE.x, z - LATE.z)
+    const lh = fadeEdges((x, z) => lateHeight.sp(x - LATE.x, z - LATE.z), LATE.x, LATE.z, 70)
     this.late = new THREE.Group()
     this.late.add(this._terrainMesh(lh, LATE.x, LATE.z, 70, 90, { base: 0x9a6a4a, light: 0xd9b48a, dark: 0x6a4a36 }))
+    this.late.add(farRing(LATE.x, LATE.z, 70 * 0.44, 300, 0x9a6a4a))
     const sand = new THREE.Mesh(new THREE.CircleGeometry(2.6, 40), new THREE.MeshStandardMaterial({ color: 0xe2c49c, roughness: 1 }))
     sand.rotation.x = -Math.PI / 2
     sand.position.set(LATE.x, lh(LATE.x, LATE.z) + 0.02, LATE.z)
@@ -598,10 +654,13 @@ export class TourStage {
   // ----------------------------------------------------------- Opportunity world
 
   _buildOP() {
-    const lander = makeLander({ withRamp: false, withAirbags: false, deckY: 0.32 })
+    // Schematic airbag lander: descends onto the crater floor in op-landing (no bounces),
+    // the airbags shrink and the petals open, then Opportunity is shown on the floor.
+    const lander = makeLander({ withRamp: false, withAirbags: true, deckY: 0.32 })
     lander.root.scale.setScalar(1.5)
-    lander.root.position.set(-1.6, this.h(-1.6, 1.2), 1.2)
     lander.root.rotation.y = 0.6
+    this.landerRest = new THREE.Vector3(-1.6, this.h(-1.6, 1.2), 1.2)
+    lander.root.position.copy(this.landerRest)
     this.scene.add(lander.root)
     this.lander = lander
     this.route = new Route([
@@ -610,6 +669,8 @@ export class TourStage {
       { points: [[3.6, -1.4], [4.7, -1.9], [5.6, -2.4]] },
       { points: [[5.6, -2.4], [9, -3.6], [16, -5.6]] },
       { points: [[16, -5.6], [23, -7.6], [29.4, -9.1]] },
+      // Schematic onward travel past Endurance (op-distance, "time passes").
+      { points: [[29.4, -9.1], [33, -2.6], [40, 1.6], [48, -2]] },
     ], this.h)
     const pts = this._routePoints(this.route)
     this.routeFaint = revealTube(pts, 0xe6f8ff, 0.07, 0.3)
@@ -651,27 +712,23 @@ export class TourStage {
     this.outcrop = outcrop
     const mid = (a0 + a1) / 2
     this.anchors.outcrop = new THREE.Vector3(Math.cos(mid) * 4.8, this.h(Math.cos(mid) * 4.8, Math.sin(mid) * 4.8) + 0.5, Math.sin(mid) * 4.8)
-    if (this.approvals.opOutcrop) {
-      const sph = new THREE.InstancedMesh(new THREE.SphereGeometry(0.03, 10, 8), new THREE.MeshStandardMaterial({ color: 0x3a3a48, roughness: 0.4 }), 60)
+    // Small spheres ("blueberries") on the outcrop face: labeled illustration.
+    {
+      const N = 90
+      const sph = new THREE.InstancedMesh(new THREE.SphereGeometry(0.045, 12, 8), new THREE.MeshStandardMaterial({ color: 0x3a3a48, roughness: 0.35, emissive: 0x2a8a9a, emissiveIntensity: 0 }), N)
       const r = rng(11)
-      for (let i = 0; i < 60; i++) {
+      for (let i = 0; i < N; i++) {
         const a = a0 + r() * (a1 - a0)
-        const rr = 4.35 + r() * 0.8
+        const v = r()
+        const rr = lerp(4.32, 5.18, v)
         const x = Math.cos(a) * rr
         const z = Math.sin(a) * rr
-        _m.makeTranslation(x, this.h(x, z) + 0.2 + r() * 0.3, z)
+        _m.makeTranslation(x, this.h(x, z) + lerp(0.15, 0.6, v) + 0.03, z)
         sph.setMatrixAt(i, _m)
       }
       this.scene.add(sph)
+      this.spheres = sph
     }
-    // Mineral clue overlay seen from above (illustration).
-    const mineral = new THREE.Mesh(new THREE.CircleGeometry(48, 64), new THREE.MeshBasicMaterial({ color: 0x8a7ad8, transparent: true, opacity: 0, depthWrite: false, fog: false }))
-    mineral.rotation.x = -Math.PI / 2
-    mineral.position.set(14, 1.2, -6)
-    mineral.renderOrder = 3
-    this.scene.add(mineral)
-    this.mineral = mineral
-    this.anchors.plains = new THREE.Vector3(14, 1.5, -6)
     this.anchors.eagleExit = new THREE.Vector3(5.6, this.h(5.6, -2.4) + 1.2, -2.4)
     this.anchors.eagleCrater = new THREE.Vector3(0, this.h(0, 0) + 0.5, 0)
     this.anchors.endurance = new THREE.Vector3(40, this.h(40, -12) + 1.5, -12)
@@ -685,9 +742,10 @@ export class TourStage {
     this.scene.add(this.rimRing)
 
     // Later: Perseverance Valley (separate location) with an illustrated dust storm.
-    const lh = (x, z) => lateHeight.op(x - LATE.x, z - LATE.z)
+    const lh = fadeEdges((x, z) => lateHeight.op(x - LATE.x, z - LATE.z), LATE.x, LATE.z, 80)
     this.late = new THREE.Group()
     this.late.add(this._terrainMesh(lh, LATE.x, LATE.z, 80, 90, { base: 0x8c5a3e, light: 0xb07a56, dark: 0x5c3a28 }))
+    this.late.add(farRing(LATE.x, LATE.z, 80 * 0.44, 300, 0x8c5a3e))
     this.scene.add(this.late)
     this.lateHeight = lh
     const N2 = 700
@@ -724,12 +782,17 @@ export class TourStage {
       const c = this.cueStart['pf-ramp']
       if (c) {
         const τ = t - c.start
-        if (τ >= 6.2) s = Math.max(s, τ >= 12 ? 2 : lerp(0, 2, smooth((τ - 6.2) / 5.8)))
+        const a = 6.2 * M
+        const b = 12 * M
+        if (τ >= a) s = Math.max(s, τ >= b ? 2 : lerp(0, 2, smooth((τ - a) / (b - a))))
         if (t >= c.end) s = Math.max(s, 2)
       }
     }
     return s
   }
+
+  /** The cue's posed "deployed" state (pf-arrival): lander open, Sojourner just off the ramp. */
+  _deployed(c) { return c.stagePose === 'deployed' }
 
   // ---------------------------------------------------------------- lander
 
@@ -751,29 +814,30 @@ export class TourStage {
     return { x, z, f, lift, ground: this.h(x, z) }
   }
 
-  _applyLander(t) {
+  _applyLander(t, c) {
     const L = this.lander
-    const arr = this.cueStart['pf-arrival']
     const bc = this.cueStart['pf-bounce']
     const rc = this.cueStart['pf-ramp']
-    // Lander appears in the last seconds of pf-arrival, falls, bounces in pf-bounce.
-    const τb = bc ? t - bc.start : 99
-    const visible = !arr || t >= arr.end - 1.6
-    L.root.visible = visible
+    const deployed = this._deployed(c)
+    // pf-arrival shows the settled, open lander; the pf-bounce replay drops it from the sky
+    // (FALL s), bounces it and rolls it to rest; pf-ramp deflates, opens and lowers the ramp.
+    const FALL = 1.3 * M
+    const τb = deployed ? 99 : bc ? t - bc.start - FALL : 99
+    L.root.visible = true
     const s = this._landerAt(Math.min(Math.max(τb, -1.5), 20))
-    const τr = rc ? t - rc.start : (t > (bc?.end ?? 0) ? 99 : -1)
-    const inflate = 1 - span(τr, 0, 1.4)
+    const τr = deployed ? 99 : rc ? t - rc.start : (t > (bc?.end ?? 0) ? 99 : -1)
+    const inflate = 1 - span(τr, 0, 1.4 * M)
     L.setAirbags(inflate)
-    L.setPetals(span(τr, 1.4, 3.0))
-    L.setRamp(span(τr, 3.0, 4.6))
+    L.setPetals(span(τr, 1.4 * M, 3.0 * M))
+    L.setRamp(span(τr, 3.0 * M, 4.6 * M))
     L.setCoreLift(lerp(-0.25, L.deckY, 1 - inflate))
     L.root.position.set(s.x, s.ground + s.lift + L.airbagRadius * 0.92 * inflate, s.z)
     _x.set(0, 1, 0).cross(this.bounceDir).normalize()
     L.root.quaternion.setFromAxisAngle(_x, τb < this.bounces[0].t0 ? 0 : -this.tumble * s.f)
     this.bounceTrace.userData.reveal((τb - this.bounces[0].t0) / (this.bounceRoll[1] - this.bounces[0].t0))
-    // The lander trace belongs to the landing; it is not shown with later beats.
-    const late = this.cueStart['pf-pebble-look']
-    this.bounceTrace.visible = !late || t < late.start
+    // The lander trace belongs to the landing replay; it is not shown with other beats.
+    const after = this.cueStart['pf-pebble-look']
+    this.bounceTrace.visible = !deployed && (!after || t < after.start)
     this.anchors.lander = L.root.position.clone().add(_v.set(0, 1.4, 0))
     L.ramp.updateMatrixWorld(true)
     this.anchors.ramp = L.ramp.localToWorld(new THREE.Vector3(0.1, 0.15, 0.2))
@@ -794,48 +858,19 @@ export class TourStage {
     if (route.isExplicit(s)) {
       _x.set(0, 1, 0).cross(_f).normalize()
       _u.crossVectors(_f, _x).normalize()
-      _x.crossVectors(_u, _f).normalize()
-      _m.makeBasis(_x, _u, _f)
-      outQuat.setFromRotationMatrix(_m)
-      return
-    }
-    this._groundPose(outPos, _f, this.h, outQuat)
-  }
-
-  /**
-   * The single terrain-contact rule for every rover pose (entry, playback, replay, seek,
-   * late scenes). Samples the ground under the wheel footprint, orients the body to that
-   * plane, then lifts it so no wheel is below the surface on curved crater walls or rims.
-   * p: centre (x, z used; y written); dir: travel direction; h: height function.
-   */
-  _groundPose(p, dir, h, outQuat) {
-    const { W, L } = this.rover.footprint || { W: 0.5, L: 0.6 }
-    const f = _v.set(dir.x, 0, dir.z)
-    if (f.lengthSq() < 1e-10) f.set(0, 0, 1)
-    f.normalize()
-    const r = new THREE.Vector3(f.z, 0, -f.x) // right = up × forward
-    const hF = h(p.x + f.x * L, p.z + f.z * L)
-    const hB = h(p.x - f.x * L, p.z - f.z * L)
-    const hR = h(p.x + r.x * W, p.z + r.z * W)
-    const hLt = h(p.x - r.x * W, p.z - r.z * W)
-    const slopeF = (hF - hB) / (2 * L)
-    const slopeR = (hR - hLt) / (2 * W)
-    const fwd = new THREE.Vector3(f.x, slopeF, f.z).normalize()
-    const right = new THREE.Vector3(r.x, slopeR, r.z).normalize()
-    _u.crossVectors(fwd, right).normalize()
-    if (_u.y < 0) _u.negate()
-    _x.crossVectors(_u, fwd).normalize()
-    _f.crossVectors(_x, _u).normalize()
-    const planeY = (hF + hB + hR + hLt) / 4
-    let lift = 0
-    for (const cx of [-W, W]) for (const cz of [-L, 0, L]) {
-      const wx = p.x + r.x * cx + f.x * cz
-      const wz = p.z + r.z * cx + f.z * cz
-      lift = Math.max(lift, h(wx, wz) - (planeY + slopeR * cx + slopeF * cz))
-    }
-    p.y = planeY + lift
+    } else this._groundBasis(outPos, this.h)
+    _x.crossVectors(_u, _f).normalize()
     _m.makeBasis(_x, _u, _f)
     outQuat.setFromRotationMatrix(_m)
+  }
+
+  /** Up = averaged surface normal; forward = tangent projected onto the ground plane. */
+  _groundBasis(p, h) {
+    const e = 0.5
+    const hx = (h(p.x + e, p.z) - h(p.x - e, p.z)) / (2 * e)
+    const hz = (h(p.x, p.z + e) - h(p.x, p.z - e)) / (2 * e)
+    _u.set(-hx, 1, -hz).normalize()
+    _f.addScaledVector(_u, -_f.dot(_u)).normalize()
   }
 
   requestModelSwap() { this.pendingSwap = this.id !== 'pf' }
@@ -869,19 +904,25 @@ export class TourStage {
       const pos = p.clone().addScaledVector(dir, -dist * narrow).addScaledVector(lat, side).add(P(0, height, 0))
       return { pos, look: p.clone().add(P(0, lookY, 0)) }
     }
+    const at = (a, b) => span(τ, a, b)
     switch (c.shot) {
-      case 'establish': return { pos: P(lerp(-46, -38, τ / c.duration), 24, 34), look: P(-10, 0, -6) }
+      case 'deployed': {
+        // Sojourner just off the ramp beside the open lander: a slow, low orbit.
+        const R = this.anchors.rover ?? P(2.3, 0.2, 0)
+        const a = 0.75 + 0.18 * smooth(τ / c.duration)
+        return { pos: P(R.x + Math.cos(a) * 2.9 * narrow, R.y + 1.05, R.z + Math.sin(a) * 2.9 * narrow), look: P(R.x - 0.55, R.y + 0.12, R.z - 0.1) }
+      }
       case 'followLander': {
         const L = this.lander.root.position
         return { pos: P(L.x - 6, 9, L.z + 19), look: P(L.x + 4, Math.min(L.y, 3) + 0.5, L.z + 1) }
       }
       case 'ramp': {
-        const k = span(τ, 5.5, 11)
+        const k = at(5.5 * M, 11 * M)
         return { pos: P(lerp(4.6, 4.2, k), lerp(2.6, 1.5, k), lerp(3.8, 3.4, k)), look: P(lerp(0.9, 2.0, k), 0.35, lerp(0, 0.4, k)) }
       }
       case 'driveToPebble': {
-        if (τ < 7.0) return follow(3.6, 1.8, 2.0, 0.3)
-        const k = span(τ, 7.0, 8.6)
+        if (τ < 6.0) return follow(3.6, 1.8, 2.0, 0.3)
+        const k = at(6.0, 7.4)
         const f = follow(3.6, 1.8, 2.0, 0.3)
         const low = { pos: P(6.95, 0.6, 1.15), look: this.anchors.pebble.clone() }
         return { pos: f.pos.lerp(low.pos, k), look: f.look.lerp(low.look, k) }
@@ -893,61 +934,120 @@ export class TourStage {
         return { pos: P(p.x + Math.cos(a) * 1.1, p.y + 0.42, p.z + Math.sin(a) * 1.1), look: p.clone() }
       }
       case 'dust': {
-        if (τ < (c.cutAt ?? 4.5)) {
+        const cut = c.cutAt ?? 4.5
+        if (τ < cut) {
           const f = follow(3.2, 1.6, 1.8, 0.4)
-          const k = span(τ, 3.0, c.cutAt ?? 4.5)
+          const k = span(τ, Math.max(0, cut - 1.4), cut)
           const haze = this.route.pointAt(st.s, new THREE.Vector3()).add(P(0.8, 0.9, 0.8))
           return { pos: f.pos.lerp(haze.clone().add(P(-0.4, 0.1, 0.6)), k * 0.85), look: f.look.lerp(haze, k) }
         }
-        const z = lerp(4.4, 3.4, span(τ, c.cutAt ?? 4.5, c.duration))
+        const z = lerp(4.4, 3.4, span(τ, cut, c.duration))
         return { pos: P(0.2, 0.25, z), look: P(0.4, 0, 0), scene: 'dust' }
       }
       case 'dawn': {
-        const k = span(τ, 0.3, 3.4)
+        const k = at(0.3 * M, 3.4 * M)
         const R = this.route.pointAt(st.s, new THREE.Vector3())
         return { pos: P(R.x - 3, R.y + 1.6, R.z + 4), look: P(lerp(R.x, -14, k), lerp(R.y + 0.4, 34, k), lerp(R.z, -30, k)) }
+      }
+      case 'signal': {
+        // Both machines in frame: Sojourner at the dust site, Pathfinder at the origin.
+        const a = 1.15 + 0.1 * smooth(τ / c.duration)
+        return { pos: P(3.6 + Math.cos(a) * 9 * narrow, 4.2, 2.6 + Math.sin(a) * 9 * narrow), look: P(3.4, 0.6, 2.4) }
       }
       case 'landerFinal': {
         const a = 0.9 + 0.12 * (τ / c.duration)
         return { pos: P(Math.cos(a) * 6.5, 2.6, Math.sin(a) * 6.5), look: P(-0.6, 2.4, 0) }
       }
+      case 'tracksPF': {
+        // Low along Sojourner's tracks, then rise for "Look how far we've followed them".
+        const k = c.riseAt != null ? at(c.riseAt - 0.4, c.riseAt + 3.0) : 0
+        const T = this.anchors.tracks
+        return { pos: P(lerp(T.x + 3.2, T.x + 9, k), lerp(1.4, 14, k), lerp(T.z + 3.4, T.z + 16, k)), look: P(lerp(T.x - 0.6, 1.5, k), lerp(0.1, 0, k), lerp(T.z - 0.4, 1.0, k)) }
+      }
+      case 'hillAhead': {
+        // Behind Spirit, looking along the short path ahead to Columbia Hills.
+        const R = this.route.pointAt(st.s, new THREE.Vector3())
+        const H = this.anchors.hills
+        const dir = _v.subVectors(H, R).setY(0).normalize()
+        const pos = R.clone().addScaledVector(dir, -5.2 * narrow).add(P(-dir.z * 1.6, 2.3, dir.x * 1.6))
+        return { pos, look: R.clone().lerp(H, 0.42).setY(R.y + 1.6) }
+      }
       case 'basin': {
-        // Hold the wide basin view while Neo speaks about the lake hypothesis, then descend.
-        const k = span(τ, 16, c.duration - 1)
-        return { pos: P(lerp(-120, -8, k), lerp(150, 6, k), lerp(260, 12, k)), look: P(lerp(16, 3, k), 0, lerp(4, -2, k)) }
+        // Rise to the wide basin while Neo explains why Gusev was chosen, then descend to Spirit.
+        const up = at(0, 1.8)
+        const down = at(c.duration - 2.2, c.duration - 0.2)
+        const k = up * (1 - down)
+        const near = { pos: P(-8, 6, 12), look: P(3, 0, -2) }
+        const wide = { pos: P(-120, 150, 260), look: P(16, 0, 4) }
+        return { pos: near.pos.clone().lerp(wide.pos, k), look: near.look.clone().lerp(wide.look, k) }
       }
       case 'followDrive': return follow(8.2, 3.6, 4.4)
       case 'rock': {
         const f = follow(8.2, 3.6, 4.4)
         const p = this.anchors.specimen
         const close = { pos: P(p.x + 1.5, p.y + 0.85, p.z + 1.35), look: p.clone() }
-        const k = span(τ, 0.3, 3.2)
+        const k = at(0.3 * M, 3.2 * M)
         return { pos: f.pos.lerp(close.pos, k), look: f.look.lerp(close.look, k) }
       }
-      case 'lateSpirit': {
-        const a = -0.5 + 0.1 * (τ / c.duration)
-        return { pos: P(LATE.x + Math.cos(a) * 5.6, this.lateHeight(LATE.x, LATE.z) + 2.2, LATE.z + Math.sin(a) * 5.6 + 2.5), look: P(LATE.x, this.lateHeight(LATE.x, LATE.z) + 0.6, LATE.z) }
+      case 'wheelsLate': {
+        // Close at the wheels, then widen to the stationary rover.
+        const k = at(0.4, 4.6 * M)
+        const y = this.lateHeight(LATE.x, LATE.z)
+        return { pos: P(LATE.x + lerp(1.7, 4.8, k), y + lerp(0.45, 2.0, k), LATE.z + lerp(1.9, 4.6, k)), look: P(LATE.x + lerp(0.5, 0, k), y + lerp(0.15, 0.6, k), LATE.z + lerp(0.6, 0, k)) }
       }
-      case 'orbital': {
-        const k = span(τ, 15, c.duration - 1.5)
-        return { pos: P(lerp(14, -6, k), lerp(170, 4.5, k), lerp(40, 8, k)), look: P(lerp(14, -2.5, k), lerp(0, 0.4, k), lerp(-6, 2, k)) }
+      case 'lateSpirit': return this._lateSpiritShot(c, τ)
+      case 'legacySP': {
+        if (c.archiveAt == null || τ < c.archiveAt) return this._lateSpiritShot(c, τ)
+        // Archive view: the Columbia Hills rock, then back along the route to the first hill.
+        const p = this.anchors.specimen
+        const rock = { pos: P(p.x + 1.6, p.y + 0.9, p.z + 1.4), look: p.clone() }
+        const k = c.riseAt != null ? at(c.riseAt - 0.3, c.riseAt + 4.0) : 0
+        const back = { pos: P(40, 20, 34), look: P(10, 0, 2) }
+        return { pos: rock.pos.lerp(back.pos, k), look: rock.look.lerp(back.look, k) }
+      }
+      case 'opLanding': {
+        const L = this.lander.root.position
+        return { pos: P(5.2, 3.6, 7.4), look: P(L.x * 0.7, Math.min(L.y, 6) * 0.6 + 0.3, L.z * 0.7) }
       }
       case 'outcrop': {
         const p = this.anchors.outcrop
         return { pos: P(p.x + 2.6, p.y + 0.9, p.z - 1.0), look: p.clone() }
+      }
+      case 'outcropHold': {
+        const p = this.anchors.outcrop
+        const a = -0.36 + 0.22 * smooth(τ / c.duration)
+        return { pos: P(p.x + Math.cos(a) * 2.2, p.y + 0.55, p.z + Math.sin(a) * 2.2), look: p.clone().add(P(0, -0.1, 0)) }
+      }
+      case 'legacyOP': {
+        if (c.archiveAt == null || τ < c.archiveAt) return this._lateOppShot(c, τ)
+        const p = this.anchors.outcrop
+        const a = -0.2 + 0.18 * at(c.archiveAt, c.duration)
+        return { pos: P(p.x + Math.cos(a) * 2.4, p.y + 0.7, p.z + Math.sin(a) * 2.4), look: p.clone() }
       }
       case 'climb': return follow(7.2, 3.4, -4.0)
       case 'compare': {
         const f = follow(9.5, 4.6, -5.0)
         return f
       }
-      case 'lateOpp': {
-        const a = 0.35 - 0.08 * (τ / c.duration)
-        return { pos: P(LATE.x + Math.sin(a) * 7, this.lateHeight(LATE.x, LATE.z) + 2.4, LATE.z + Math.cos(a) * 7), look: P(LATE.x, this.lateHeight(LATE.x, LATE.z) + 0.8, LATE.z) }
-      }
+      case 'lateOpp': return this._lateOppShot(c, τ)
       default: return follow(6, 3, 3)
     }
   }
+
+  _lateSpiritShot(c, τ) {
+    const a = -0.5 + 0.1 * (τ / c.duration)
+    const y = this.lateHeight(LATE.x, LATE.z)
+    return { pos: new THREE.Vector3(LATE.x + Math.cos(a) * 5.6, y + 2.2, LATE.z + Math.sin(a) * 5.6 + 2.5), look: new THREE.Vector3(LATE.x, y + 0.6, LATE.z) }
+  }
+
+  _lateOppShot(c, τ) {
+    const a = 0.35 - 0.08 * (τ / c.duration)
+    const y = this.lateHeight(LATE.x, LATE.z)
+    return { pos: new THREE.Vector3(LATE.x + Math.sin(a) * 7, y + 2.4, LATE.z + Math.cos(a) * 7), look: new THREE.Vector3(LATE.x, y + 0.8, LATE.z) }
+  }
+
+  /** Is the cue showing its "later in the mission" location at cue time τ? (archive views are not) */
+  _isLate(c, τ) { return !!c.late && !(c.archiveAt != null && τ >= c.archiveAt) }
 
   // --------------------------------------------------------------- apply
 
@@ -970,33 +1070,49 @@ export class TourStage {
 
     // Actors
     let τr = 99
-    if (this.id === 'pf') τr = this._applyLander(t)
-    const late = !!c.late
+    if (this.id === 'pf') {
+      τr = this._applyLander(t, c)
+      if (this._deployed(c)) st.s = 2.25
+    }
+    if (this.id === 'op') this._applyOppLander(c, τ)
+    const late = this._isLate(c, τ)
+    const archive = c.archiveAt != null && τ >= c.archiveAt
     const rp = this.rover.root.position
     if (late) {
       const lh = this.lateHeight
-      rp.set(LATE.x, 0, LATE.z)
-      this._groundPose(rp, new THREE.Vector3(this.id === 'sp' ? 0.6 : 0, 0, this.id === 'sp' ? 0.8 : 1), lh, this.rover.root.quaternion)
+      rp.set(LATE.x, lh(LATE.x, LATE.z), LATE.z)
+      _f.set(this.id === 'sp' ? 0.6 : 0, 0, this.id === 'sp' ? 0.8 : 1).normalize()
+      this._groundBasis(rp, lh)
+      _x.crossVectors(_u, _f).normalize()
+      this.rover.root.quaternion.setFromRotationMatrix(_m.makeBasis(_x, _u, _f))
+      let wheel = 0
       if (this.id === 'sp') {
-        // Wheels settle into soft soil, then everything is still.
-        const sink = span(τ, 0.8, 4.2)
+        // Soft soil: the wheels settle in, a short restrained attempt to move, then stillness.
+        const soil = c.id === 'sp-soil'
+        const sink = soil ? span(τ, 0.8 * M, 4.2 * M) : 1
         rp.y -= 0.1 * sink
         this.rover.root.rotateZ(0.05 * sink)
+        wheel = 1.2 * sink
+        if (soil && c.wiggle && !fs.reduced && τ >= c.wiggle.from && τ < c.wiggle.to) {
+          const w = (τ - c.wiggle.from) * 1.12
+          wheel += 0.35 * Math.sin(w * 2.6) * Math.min(1, w) * (1 - span(τ, c.wiggle.to - 1, c.wiggle.to))
+          rp.x += 0.012 * Math.sin(w * 2.6)
+        }
       }
-      this.rover.setWheelAngle(this.id === 'sp' ? span(τ, 0.8, 4.2) * 1.2 : 0)
+      this.rover.setWheelAngle(wheel)
     } else {
       this._roverPose(st.s, rp, this.rover.root.quaternion)
       this.rover.setWheelAngle(this.route.distanceAt(st.s) / this.rover.wheelRadius)
     }
-    this.rover.root.visible = true
-    if (this.id === 'pf') {
-      // Hidden inside the closed lander until the petals open; no precise final placement.
-      const vis = τr > 2.4 && c.id !== 'pf-final' && c.id !== 'pf-record'
-      this.rover.root.visible = vis
-    }
-    if (this.routeBright) this.routeBright.userData.reveal(late ? 0 : st.s / this.route.count)
+    let roverVis = !c.roverHidden && !archive
+    // Pathfinder: hidden inside the closed lander until the petals open.
+    if (this.id === 'pf' && !(τr > 2.4 * M)) roverVis = false
+    if (this.id === 'op' && c.airbagLanding && τ < this._oppRevealAt(c)) roverVis = false
+    this.rover.root.visible = roverVis
+    const tracks = !late && (archive || c.id !== 'pf-final')
+    if (this.routeBright) this.routeBright.userData.reveal(late ? 0 : archive ? 1 : st.s / this.route.count)
     if (this.routeFaint) this.routeFaint.visible = !late
-    if (this.routeBright) this.routeBright.visible = !late && !(this.id === 'pf' && c.id === 'pf-final')
+    if (this.routeBright) this.routeBright.visible = tracks
     if (this.planLine) this.planLine.visible = this.planVisible && !late
     this.anchors.rover = rp.clone().add(_v.set(0, (this.rover.dims.height || 0.5) + 0.25, 0))
 
@@ -1016,8 +1132,10 @@ export class TourStage {
       shell.parent.material.emissiveIntensity = on ? 0.6 * k : 0
     }
     if (this.outcrop) {
-      const on = c.emphasis?.target === 'outcrop' || c.id === 'op-outcrop'
+      const on = (c.emphasis?.target === 'outcrop' && τ >= (c.emphasis.at ?? 0)) || (archive && c.id === 'op-legacy')
       this.outcrop.material.emissiveIntensity = waitT === 'outcrop' ? 0.3 + 0.7 * pulse : on ? (fs.reduced ? 0.5 : 0.35 + 0.25 * Math.sin(τ * 3)) : 0
+      // The spheres themselves glow softly whenever the outcrop is the subject.
+      this.spheres.material.emissiveIntensity = waitT === 'outcrop' ? 0.4 + 0.5 * pulse : on ? 0.55 : 0
     }
     if (this.rimRing) {
       this.rimRing.visible = waitT === 'eagleCrater'
@@ -1028,39 +1146,22 @@ export class TourStage {
       this.magnetArc.material.emissiveIntensity = waitT === 'magnet' ? 0.15 + 0.45 * pulse : 0
     }
 
-    // Lighting / sky mood
+    // Lighting / sky mood (from cue data: {name, from, to, level}); archive views are daylight.
     let mood = 'day'
     let moodK = 0
-    if (c.id === 'pf-cloud') { mood = 'dawn'; moodK = span(τ, 0.3, 3.0) }
-    if (c.id === 'sp-final' || c.id === 'sp-troy') { mood = 'winter'; moodK = span(τ, 1.0, c.duration * 0.8) }
-    if (c.id === 'op-final' || c.id === 'op-image') { mood = 'storm'; moodK = span(τ, 0.5, c.duration * 0.6) }
+    if (c.mood && !archive) { mood = c.mood.name; moodK = (c.mood.level ?? 1) * (fs.reduced ? 1 : span(τ, c.mood.from ?? 0, c.mood.to ?? c.duration * 0.6)) }
     this._mood(mood, moodK)
 
     // Science effects
-    if (this.clouds) for (const [i, m] of this.clouds.children.entries()) m.material.opacity = c.id === 'pf-cloud' ? 0.85 * span(τ, 2.6 + i * 0.12, 4.6 + i * 0.12) : 0
-    if (this.pulses) {
-      const on = c.id === 'pf-final' || c.id === 'pf-record'
-      this.pulses.children.forEach((ring, i) => {
-        const ph = ((τ + i * 0.55) % 2.2) / 2.2
-        const vis = on && τ > 1.5 && !fs.reduced
-        ring.material.opacity = vis ? 0.9 * (1 - ph) : (on && fs.reduced && i === 0 ? 0.7 : 0)
-        ring.position.set(-ph * 2.2, 1.6 + ph * 5.5, -ph * 1.5)
-        ring.scale.setScalar(0.6 + ph * 2.2)
-        ring.rotation.x = Math.PI / 2 - 0.4
-      })
-    }
+    if (this.clouds) for (const [i, m] of this.clouds.children.entries()) m.material.opacity = c.clouds ? 0.85 * span(τ, c.clouds.from + i * 0.11, c.clouds.from + 1.8 + i * 0.11) : 0
+    this._applyPulses(c, τ, fs.reduced, late)
     if (this.lake) {
-      const g = c.globeLead ?? 0
-      const k = c.id === 'sp-gusev' ? span(τ, g + 1.0, g + 3.0) * (1 - span(τ, 16, 18)) : 0
+      const k = c.lake ? span(τ, c.lake.from, c.lake.from + 1.8) * (1 - span(τ, c.lake.to, c.lake.to + 1.6)) : 0
       this.lake.material.opacity = 0.28 * k
       this.shore.traverse((o) => { if (o.material) o.material.opacity = 0.95 * k })
     }
-    if (this.mineral) {
-      const g = c.globeLead ?? 0
-      this.mineral.material.opacity = c.id === 'op-meridiani' ? 0.4 * span(τ, g + 0.8, g + 2.6) * (1 - span(τ, 15, 17)) : 0
-    }
     if (this.storm) {
-      const on = c.id === 'op-final' || c.id === 'op-image'
+      const on = mood === 'storm' && late
       this.storm.material.opacity = on ? 0.75 * moodK : 0
       if (on) {
         const arr = this.storm.geometry.attributes.position.array
@@ -1080,8 +1181,8 @@ export class TourStage {
     if (fs.inspect) shot = this._inspectShot(fs.inspect)
     else {
       const prev = this.run.cues[c.index - 1]
-      const blend = c.cut || fs.reduced ? 0 : 1.4
-      if (prev && prev.view !== 'globe' && τ < blend && !shot.scene && !prev.late === !c.late && !(c.globeLead && τ < c.globeLead + blend)) {
+      const blend = c.cut || fs.reduced ? 0 : BLEND
+      if (prev && prev.view !== 'globe' && τ < blend && !shot.scene && this._isLate(prev, prev.duration) === late && !(c.globeLead && τ < c.globeLead + blend)) {
         const pst = { s: this.roverS(prev.end - 0.01) }
         const from = this._shot(prev, prev.duration - 0.01, pst)
         if (!from.scene) {
@@ -1110,13 +1211,68 @@ export class TourStage {
     }
   }
 
+  /** Signal pulses (rings rising toward Earth) and the Sojourner → Pathfinder relay packet. */
+  _applyPulses(c, τ, reduced, late) {
+    const p = c.pulses
+    const until = p?.until ?? Infinity
+    const on = !!p && τ >= (p.from ?? 0)
+    // Pulses leave the lander in Pathfinder; the rover itself later in the MER chapters.
+    const origin = this.id === 'pf' ? _v.set(0, 0, 0) : late ? _v.set(LATE.x, this.lateHeight(LATE.x, LATE.z) + 1.0, LATE.z) : this.rover.root.position.clone().add(new THREE.Vector3(0, 1, 0))
+    const ox = origin.x
+    const oy = origin.y
+    const oz = origin.z
+    this.pulses.children.forEach((ring, i) => {
+      const born = (p?.from ?? 0) + 0.6 + i * 0.55
+      const ph = ((τ - born) % 2.2 + 2.2) % 2.2 / 2.2
+      const birth = τ - ph * 2.2 // when this pulse left
+      // After `until`, pulses already in flight finish; no new pulse leaves. The last one is the final signal.
+      const vis = on && τ >= born && birth < until && !reduced
+      ring.material.opacity = vis ? 0.9 * (1 - ph) : (on && reduced && i === 0 && τ < until ? 0.7 : 0)
+      ring.position.set(ox - ph * 2.2, oy + 1.6 + ph * 5.5, oz - ph * 1.5)
+      ring.scale.setScalar(0.6 + ph * 2.2)
+      ring.rotation.x = Math.PI / 2 - 0.4
+    })
+    const pk = this.packet
+    pk.material.opacity = 0
+    if (p?.relay && this.id === 'pf' && on && !reduced) {
+      const k = ((τ - p.from) % 1.6) / 1.6
+      const a = this.rover.root.position.clone().add(new THREE.Vector3(0, 0.35, 0))
+      const b = new THREE.Vector3(0, 0.9, 0)
+      pk.position.copy(a.lerp(b, smooth(k)))
+      pk.position.y += Math.sin(k * Math.PI) * 0.8
+      pk.material.opacity = 0.95 * Math.sin(k * Math.PI)
+    }
+  }
+
+  /** Opportunity's schematic airbag arrival: descend (no bounces), settle, deflate, open. */
+  _oppRevealAt(c) { return (c.airbagLanding?.start ?? 0) + 4.2 * M }
+
+  _applyOppLander(c, τ) {
+    const L = this.lander
+    const R = this.landerRest
+    let drop = 0
+    let inflate = 0
+    let open = 1
+    if (c.airbagLanding) {
+      const s = c.airbagLanding.start
+      drop = 1 - span(τ, s, s + 2.0 * M)
+      inflate = 1 - span(τ, s + 2.4 * M, s + 3.4 * M)
+      open = span(τ, s + 2.9 * M, s + 4.0 * M)
+    }
+    L.setAirbags(inflate)
+    L.setPetals(open)
+    L.setCoreLift(lerp(-0.25, L.deckY, 1 - inflate))
+    L.root.position.set(R.x, R.y + L.airbagRadius * 1.5 * 0.92 * inflate + 22 * drop * drop, R.z)
+    this.anchors.lander = L.root.position.clone().add(_x.set(0, 1.2, 0))
+  }
+
   _applyDust(c, τ, reduced) {
     const d = this.dust
-    const on = c.id === 'pf-dust'
+    const on = !!c.dustSample
     // The magnet switches on only after the visitor taps it (the checkpoint), else 2 s into the line.
-    const magnetAt = c.checkpoint ? c.checkpoint.atRel + 0.25 : (c.speakStart ?? 0) - c.start + 2.0
-    const k = on ? (reduced ? (τ >= magnetAt ? 1 : 0) : span(τ, magnetAt, magnetAt + 3.0)) : 0
-    d.magnet.scale.setScalar(on ? Math.max(0.001, reduced ? (τ >= magnetAt - 1.6 ? 1 : 0.001) : span(τ, magnetAt - 1.6, magnetAt - 0.6)) : 0.001)
+    const magnetAt = c.checkpoint ? c.checkpoint.atRel + 0.25 : c.lead + 2.0
+    const k = on ? (reduced ? (τ >= magnetAt ? 1 : 0) : span(τ, magnetAt, magnetAt + 3.0 * M)) : 0
+    d.magnet.scale.setScalar(on ? Math.max(0.001, reduced ? (τ >= magnetAt - 1.6 ? 1 : 0.001) : span(τ, magnetAt - 1.6 * M, magnetAt - 0.6 * M)) : 0.001)
     for (let i = 0; i < d.N; i++) {
       const b = d.base[i]
       const ph = d.phase[i]

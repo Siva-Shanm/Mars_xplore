@@ -323,7 +323,7 @@ h1 { margin: 0; font-size: clamp(1.25rem, 2.4vw, 1.7rem); letter-spacing: 0.01em
 .watch .note { margin-top: 6px; }
 
 /* Stage fade between globe and close-up, and marker highlight */
-.stage-fade { position: absolute; inset: 0; background: #07080b; opacity: 0; pointer-events: none; transition: opacity 240ms ease; }
+.stage-fade { position: absolute; inset: 0; background: #07080b; opacity: 0; pointer-events: none; transition: opacity 190ms ease; }
 .globe-stage.is-fading .stage-fade { opacity: 1; }
 .globe-stage.is-surface .globe-canvas canvas { cursor: default; }
 .poi.is-highlight .poi-dot { animation: highlight 0.8s ease-in-out 3; }
@@ -447,13 +447,21 @@ h1 { margin: 0; font-size: clamp(1.25rem, 2.4vw, 1.7rem); letter-spacing: 0.01em
    ====================================================================== */
 
 /* Entry: Explore with Neo (primary) and Explore the globe (secondary) */
-.entry { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px 16px; align-items: start; padding: 12px 14px; border: 1px solid rgba(86, 217, 255, 0.35); border-radius: 12px; background: linear-gradient(180deg, rgba(22, 44, 66, 0.55), rgba(12, 18, 28, 0.55)); }
-.entry-primary { display: grid; gap: 6px; }
-.btn-hero { min-height: 52px; padding: 10px 22px; font-size: 1.08rem; font-weight: 700; justify-self: start; }
-.btn-primary.btn-hero { background: linear-gradient(180deg, #2a86b6, #1a5f86); border-color: #7fe3ff; box-shadow: 0 0 18px rgba(86, 217, 255, 0.25); }
-.entry-desc { margin: 0; color: var(--text); font-size: 0.92rem; max-width: 60ch; }
-.btn-secondary { min-height: 44px; align-self: start; }
-@media (max-width: 640px) { .entry { grid-template-columns: 1fr; } .btn-hero { width: 100%; } .btn-secondary { width: 100%; } }
+/* Landing entry (Round 2): one large central, recommended Explore with Neo button, the
+   description directly beneath; "Explore the globe yourself" appears after a first entry. */
+.entry { display: grid; justify-items: center; gap: 14px; padding: 22px 18px 20px; text-align: center; border: 1px solid rgba(86, 217, 255, 0.35); border-radius: 14px; background: linear-gradient(180deg, rgba(22, 44, 66, 0.6), rgba(12, 18, 28, 0.55)); }
+.entry-primary { display: grid; justify-items: center; gap: 10px; width: 100%; }
+.entry-reco { margin: 0; font-size: 0.74rem; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: #a8ecff; }
+.btn-hero { min-height: 56px; padding: 12px 34px; font-size: 1.2rem; font-weight: 750; border-radius: 12px; }
+.entry .btn-hero { min-width: min(340px, 100%); }
+.btn-primary.btn-hero { background: linear-gradient(180deg, #2f95c9, #1b6592); border-color: #9feaff; color: #fff; box-shadow: 0 0 22px rgba(86, 217, 255, 0.3); }
+.btn-primary.btn-hero:hover:not(:disabled) { background: linear-gradient(180deg, #38a6dd, #2073a4); }
+.btn-hero:focus-visible { outline: 4px solid #fff; outline-offset: 4px; box-shadow: 0 0 0 8px rgba(86, 217, 255, 0.45); }
+.entry-desc { margin: 0; color: var(--text); font-size: 0.98rem; max-width: 52ch; }
+.btn-secondary { min-height: 48px; padding: 10px 22px; }
+.btn-secondary:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
+.entry.is-first { padding-block: 30px 28px; }
+@media (max-width: 640px) { .entry .btn-hero, .btn-secondary { width: 100%; } .entry { padding: 18px 14px; } }
 
 /* Tour strip */
 .tour { display: grid; gap: 10px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: linear-gradient(180deg, rgba(20, 26, 38, 0.96), rgba(12, 15, 22, 0.96)); animation: rise 280ms var(--ease); }
@@ -566,10 +574,43 @@ h1 { margin: 0; font-size: clamp(1.25rem, 2.4vw, 1.7rem); letter-spacing: 0.01em
   background: rgba(8, 12, 18, 0.88); color: #eaf9ff; border: 1px solid var(--accent);
 }
 .neo-sound[aria-pressed="false"] { border-color: var(--line); color: var(--text-dim); }
-.neo-audio-note {
+/* Audio problem state (blocked, failed, stalled) with Retry / Continue with text. */
+.neo-audio-alert {
   position: absolute; left: 50%; top: 46px; transform: translateX(-50%); z-index: 8; margin: 0;
-  max-width: min(460px, calc(100% - 24px)); padding: 8px 12px; border-radius: 10px; font-size: 0.85rem;
-  background: rgba(8, 12, 18, 0.94); border: 1px solid var(--warn); color: #ffe2b8;
+  display: grid; gap: 8px; justify-items: center; text-align: center;
+  max-width: min(460px, calc(100% - 24px)); padding: 10px 14px; border-radius: 12px; font-size: 0.88rem;
+  background: rgba(8, 12, 18, 0.95); border: 1px solid var(--warn); color: #ffe2b8;
+}
+.neo-audio-alert p { margin: 0; }
+.neo-audio-alert.is-quiet { border-color: var(--line); color: var(--text-dim); padding: 6px 12px; }
+.neo-audio-alert-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+.neo-audio-alert-actions .btn { min-height: 44px; }
+.neo-audio-alert-actions .btn[hidden] { display: none; }
+
+/* Mission-day counter (sols) inside the view. */
+.tour-counter {
+  position: absolute; bottom: 74px; z-index: 5; display: grid; grid-template-columns: auto auto; gap: 0 10px; align-items: baseline;
+  padding: 8px 14px; border-radius: 12px; background: rgba(8, 12, 18, 0.9); border: 1px solid var(--line); pointer-events: none;
+}
+.tour-counter[data-side="right"], .tour-counter:not([data-side]) { left: 12px; }
+.tour-counter[data-side="left"] { right: 12px; }
+.tour-counter-label { font-size: 0.75rem; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-dim); }
+.tour-counter-n { font-size: 1.6rem; font-weight: 800; color: #eaf9ff; }
+.tour-counter.is-beyond .tour-counter-n { color: #ffc35c; }
+.tour-counter-note { grid-column: 1 / -1; font-size: 0.78rem; color: #ffe7bd; }
+
+/* Card variants: lists, montage, labeled illustrations. */
+.tour-card .card-items { margin: 4px 0 0; padding-left: 1.05rem; font-size: 0.86rem; display: grid; gap: 3px; }
+.tour-card .card-figure svg { display: block; width: 100%; height: auto; border-radius: 6px; background: #1a1210; margin: 2px 0 6px; }
+.card-montage { list-style: none; margin: 4px 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.card-montage li { display: grid; gap: 2px; font-size: 0.72rem; }
+.card-montage img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 6px; filter: saturate(0.6) brightness(0.85); }
+.card-montage-name { font-weight: 700; font-size: 0.76rem; }
+.card-montage-note { color: var(--text-dim); }
+.card-montage-ph { display: grid; place-items: center; aspect-ratio: 4 / 3; border-radius: 6px; background: var(--surface-2); }
+@media (max-width: 600px) {
+  .tour-counter { bottom: auto; top: 76px; padding: 6px 10px; }
+  .tour-counter-n { font-size: 1.25rem; }
 }
 
 /* Required checkpoint: big tap hotspot over the object, with a pulsing ring and a hand. */
@@ -667,80 +708,5 @@ h1 { margin: 0; font-size: clamp(1.25rem, 2.4vw, 1.7rem); letter-spacing: 0.01em
   .neo-tag.is-narrow { display: none; }
 }
 @media (max-width: 600px) {
-  .neo-audio-note { top: 8px; left: 8px; right: 8px; transform: none; max-width: none; padding: 4px 8px; font-size: 0.72rem; line-height: 1.3; }
+  .neo-audio-alert { top: 8px; left: 8px; right: 8px; transform: none; max-width: none; padding: 6px 8px; font-size: 0.78rem; line-height: 1.3; }
 }
-
-/* ======================================================================
-   Version 5: Neo's dialogue beside him, compact in-view actions,
-   Tour controls disclosure, wider guided view
-   ====================================================================== */
-
-/* Wider guided view: one column, slimmer gutters, taller stage; the entry block steps aside. */
-.layout.is-touring { grid-template-columns: minmax(0, 1fr) !important; }
-.layout.is-touring .panel { display: none; }
-.layout.is-touring .globe-region { padding: 8px clamp(6px, 1.2vw, 14px); gap: 8px; }
-.layout.is-touring .entry { display: none; }
-.layout.is-touring .globe-stage { height: min(76vh, calc(100vh - 170px)); min-height: 340px; }
-.layout.is-touring + .evidence, .layout.is-touring ~ .evidence { margin-inline: clamp(6px, 1.2vw, 14px); }
-
-/* Speech bubble: tail anchored to Neo's head (position set from the renderer). */
-.neo-bubble { max-width: 340px; }
-.neo-bubble::after { right: auto; left: var(--tail-x, 26px); }
-.neo-bubble[data-tail="side"]::after { bottom: auto; top: var(--tail-y, 18px); left: auto; right: -11px; transform: rotate(-45deg); }
-.neo-bubble[data-tail="side"][data-side="left"]::after { right: auto; left: -11px; transform: rotate(135deg); }
-.neo-bubble.is-compact { padding: 7px 10px 8px; font-size: 0.86rem; line-height: 1.35; border-radius: 13px; }
-.neo-bubble.is-compact .neo-bubble-name { font-size: 0.62rem; }
-
-/* Fallback dialogue box (no Neo / no WebGL): compact, inside the stage, labelled Neo. */
-.neo-dock {
-  position: absolute; left: 10px; bottom: 66px; z-index: 6; margin: 0; max-width: min(460px, calc(100% - 20px));
-  border-radius: 12px; border-top: 2px solid #12284a; pointer-events: none; min-height: 0;
-}
-.neo-dock.is-prompt { border-top-color: #8a5a00; }
-
-/* Compact contextual action: a small pulsing ring on the feature with a labelled pill. */
-.tour-hotspot { width: 46px; height: 46px; margin: -23px 0 0 -23px; }
-.tour-hotspot .hotspot-ring { border-width: 3px; }
-.tour-hotspot .hotspot-hand { width: 26px; height: 26px; right: -12px; bottom: -14px; }
-.tour-hotspot .hotspot-label { left: calc(100% + 12px); top: 50%; transform: translateY(-50%); font-size: 0.9rem; padding: 6px 12px; min-height: 32px; display: inline-flex; align-items: center; }
-/* Beside Neo's dialogue (phones, or feature off screen): a labelled pill button. */
-.tour-hotspot.is-by-neo {
-  width: auto; height: auto; margin: 0; display: inline-flex; align-items: center; gap: 8px;
-  min-height: 46px; padding: 8px 16px 8px 12px; border-radius: 999px;
-  background: #ffc35c; color: #2a1a00; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.5);
-}
-.tour-hotspot.is-by-neo .hotspot-ring { display: none; }
-.tour-hotspot.is-by-neo .hotspot-hand { position: static; width: 22px; height: 22px; fill: #2a1a00; stroke: none; filter: none; animation: none; }
-.tour-hotspot.is-by-neo .hotspot-label { position: static; transform: none; padding: 0; background: none; box-shadow: none; min-height: 0; }
-.tour-hotspot:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
-
-/* In-view bar: Pause/Resume, Back to globe, Tour controls, and a small stop indicator. */
-.hud-stop { align-self: center; padding: 0 6px; font-size: 0.78rem; color: var(--text-dim); white-space: nowrap; font-variant-numeric: tabular-nums; }
-#hud-tools[aria-expanded="true"] { border-color: var(--accent); background: #10303d; }
-
-/* Tour controls disclosure inside the view (collapsed by default). */
-.tour-panel {
-  position: absolute; bottom: 68px; z-index: 8; width: min(560px, calc(100% - 20px)); max-height: calc(100% - 130px); overflow: auto;
-  display: grid; gap: 10px; padding: 12px; border-radius: 14px;
-  background: rgba(8, 12, 18, 0.95); border: 1px solid var(--line); box-shadow: 0 10px 30px rgba(0, 0, 0, 0.55);
-}
-.tour-panel[data-side="right"], .tour-panel:not([data-side]) { left: 10px; }
-.tour-panel[data-side="left"] { right: 10px; }
-.tour-panel-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.tour-panel .btn { min-height: 44px; }
-.tour-panel-close { justify-self: end; }
-.tour-panel .replay-stops { max-height: none; }
-
-@media (max-width: 600px) {
-  .layout.is-touring .globe-stage { height: 64vh; min-height: 320px; }
-  .tour-panel { left: 8px !important; right: 8px !important; width: auto; bottom: 62px; }
-  .tour-hotspot .hotspot-label { font-size: 0.82rem; }
-  .neo-dock { bottom: 62px; font-size: 0.86rem; padding: 7px 10px; }
-  .hud-stop { display: none; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .tour-hotspot .hotspot-ring, .tour-hotspot .hotspot-hand { animation: none; }
-}
-.neo-bubble[data-side]:not([data-tail="side"])::after { left: var(--tail-x, 26px); right: auto; }
-.tour.label-floating .tour-label-text { display: none; }
-.tour-label:empty { display: none; }

@@ -26,7 +26,7 @@
       "./js/TourStage.js": "./js/TourStage.js?v=5",
       "./js/NeoCharacter.js": "./js/NeoCharacter.js?v=5",
       "./js/NeoView.js": "./js/NeoView.js?v=5",
-      "./js/Narrator.js": "./js/Narrator.js?v=5",
+      "./js/NeoAudio.js": "./js/NeoAudio.js?v=5",
       "./js/RoverModels.js": "./js/RoverModels.js?v=5",
       "./js/EvidenceView.js": "./js/EvidenceView.js?v=5"
     }
@@ -60,12 +60,14 @@
     <section class="globe-region" aria-labelledby="globe-heading">
       <h2 id="globe-heading" class="visually-hidden">Mars globe and mission navigator</h2>
 
-      <div class="entry">
+      <div class="entry is-first">
         <div class="entry-primary">
-          <button type="button" id="btn-neo" class="btn btn-primary btn-hero" aria-describedby="neo-desc">Explore with Neo</button>
+          <p class="entry-reco" aria-hidden="true">Recommended</p>
+          <button type="button" id="btn-neo" class="btn btn-primary btn-hero" aria-describedby="neo-reco neo-desc">Explore with Neo</button>
+          <span id="neo-reco" class="visually-hidden">Recommended.</span>
           <p id="neo-desc" class="entry-desc">Follow Neo across Mars to watch the rovers drive, see what they discovered, and learn how their missions ended.</p>
         </div>
-        <button type="button" id="btn-free" class="btn btn-secondary">Explore the globe</button>
+        <button type="button" id="btn-free" class="btn btn-secondary" hidden>Explore the globe yourself</button>
       </div>
 
       <nav class="mission-nav-wrap" aria-label="Missions">
@@ -90,44 +92,33 @@
         <p id="neo-tag" class="neo-tag" hidden aria-hidden="true">Neo · fictional guide</p>
         <div id="neo-bubble" class="neo-bubble" hidden aria-hidden="true"><span class="neo-bubble-name">Neo</span><span class="neo-bubble-text"></span></div>
         <button type="button" id="neo-sound" class="neo-sound" aria-pressed="true" hidden>🔊 Sound on</button>
-        <p id="neo-audio-note" class="neo-audio-note" role="status" hidden></p>
+        <div id="neo-audio-alert" class="neo-audio-alert" role="status" hidden>
+          <p class="neo-audio-alert-text"></p>
+          <div class="neo-audio-alert-actions">
+            <button type="button" id="audio-retry" class="btn btn-primary">Retry sound</button>
+            <button type="button" id="audio-text" class="btn" hidden>Continue with text</button>
+          </div>
+        </div>
+        <div id="tour-counter" class="tour-counter" aria-hidden="true" hidden>
+          <span class="tour-counter-label"></span>
+          <span class="tour-counter-n num"></span>
+          <span class="tour-counter-note"></span>
+        </div>
         <button type="button" id="tour-hotspot" class="tour-hotspot" hidden>
           <span class="hotspot-ring" aria-hidden="true"></span>
           <svg class="hotspot-hand" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9 11V4.5a1.5 1.5 0 0 1 3 0V10h.5V3.5a1.5 1.5 0 0 1 3 0V10h.5V5a1.5 1.5 0 0 1 3 0v8.5c0 4-2.6 7.5-6.8 7.5h-.7c-2.3 0-3.9-1.1-5.2-3l-3-4.4a1.5 1.5 0 0 1 2.4-1.8L9 14.5z"/></svg>
           <span class="hotspot-label"></span>
         </button>
         <div id="stage-action" class="stage-action" hidden>
+          <button type="button" id="tour-inspect" class="btn btn-inspect" hidden>Inspect</button>
           <button type="button" id="tour-inspect-close" class="btn btn-primary btn-continue" hidden>Continue the tour</button>
           <span id="tour-inspect-note" class="stage-note" hidden>Drag to look around, then continue.</span>
         </div>
-        <div id="stage-hud" class="stage-hud" role="group" aria-label="Tour" hidden>
+        <div id="stage-hud" class="stage-hud" role="group" aria-label="Tour controls in the view" hidden>
+          <button type="button" id="hud-prev" class="hud-btn" aria-label="Previous stop">⏮</button>
           <button type="button" id="hud-play" class="hud-btn hud-play" aria-label="Pause"><span class="hud-ico" aria-hidden="true">⏸</span><span class="hud-txt"> Pause</span></button>
-          <button type="button" id="hud-back" class="hud-btn" aria-label="Back to globe"><span class="hud-ico" aria-hidden="true">✕</span><span class="hud-txt"> Back to globe</span></button>
-          <button type="button" id="hud-tools" class="hud-btn" aria-expanded="false" aria-controls="tour-panel"><span class="hud-ico" aria-hidden="true">☰</span><span class="hud-txt"> Tour controls</span></button>
-          <span id="hud-stop" class="hud-stop" aria-hidden="true"></span>
-        </div>
-        <div id="tour-panel" class="tour-panel" role="region" aria-label="Tour controls" hidden>
-          <div class="tour-progress" aria-hidden="true"><span class="tour-progress-fill"></span></div>
-          <div class="tour-panel-row">
-            <label class="scrub">
-              <span class="scrub-label">Tour position</span>
-              <input type="range" id="tour-scrub" min="0" max="1000" step="1" value="0">
-            </label>
-            <output id="tour-time" class="num replay-time">0:00 / 0:00</output>
-          </div>
-          <div class="tour-panel-row">
-            <button type="button" id="tour-prev" class="btn">⏮ Previous stop</button>
-            <button type="button" id="tour-next" class="btn">Next stop ⏭</button>
-            <button type="button" id="tour-replay" class="btn">Replay chapter</button>
-            <button type="button" id="tour-listen" class="btn" aria-pressed="true">🔊 Sound on</button>
-            <button type="button" id="tour-replay-line" class="btn">Replay line</button>
-          </div>
-          <div class="tour-plan-row">
-            <button type="button" id="tour-plan" class="btn btn-plan" aria-pressed="false" hidden>Show early route plan (dashed)</button>
-            <span id="tour-plan-note" class="note" hidden></span>
-          </div>
-          <ol id="tour-stops" class="replay-stops" aria-label="Chapter stops"></ol>
-          <button type="button" id="tour-panel-close" class="btn btn-small tour-panel-close">Close tour controls</button>
+          <button type="button" id="hud-next" class="hud-btn" aria-label="Next stop">⏭</button>
+          <button type="button" id="hud-back" class="hud-btn" aria-label="Back to globe"><span class="hud-ico" aria-hidden="true">✕</span><span class="hud-txt"> Globe</span></button>
         </div>
         <div id="tour-end" class="tour-end stage-end" role="group" aria-labelledby="tour-end-title" hidden>
           <h3 id="tour-end-title"></h3>
@@ -137,9 +128,9 @@
             <button type="button" id="tour-end-replay" class="btn">Replay chapter</button>
           </div>
         </div>
-        <div id="neo-dock" class="neo-dock" hidden aria-hidden="true"><span class="neo-bubble-name">Neo</span><span class="neo-dock-text"></span></div>
         <div class="stage-fade" aria-hidden="true"></div>
       </div>
+      <div id="neo-dock" class="neo-dock" hidden aria-hidden="true"><span class="neo-bubble-name">Neo</span><span class="neo-dock-text"></span></div>
 
       <section id="tour" class="tour" aria-labelledby="tour-heading" hidden>
         <div class="tour-head">
@@ -154,11 +145,11 @@
         </div>
         <p id="tour-stop" class="tour-stop" aria-live="off"></p>
         <div class="tour-caption">
-          <p id="tour-line" class="visually-hidden"></p>
+          <p class="tour-speaker" aria-hidden="true">Neo</p>
+          <p id="tour-line" class="tour-line"></p>
           <p id="tour-label" class="tour-label"></p>
           <details class="tour-sources"><summary>Sources for this stop</summary><ul id="tour-sources-list"></ul></details>
         </div>
-        <p id="tour-audio-note" class="note" hidden></p>
         <div id="tour-error" class="tour-error" role="status" hidden>Neo couldn’t build this 3D scene. The captions, cards and sources continue below.</div>
         <figure id="tour-still" class="tour-still" hidden>
           <img alt="" decoding="async">
@@ -169,10 +160,26 @@
           <span class="neo-crop" role="img" aria-label="Neo, a blue hovering robot guide (reference artwork)"></span>
           <p>Text guide: the 3D view is unavailable, so Neo’s tour continues as captions.</p>
         </div>
-        <details id="tour-skipped-wrap" class="tour-skipped" hidden>
-          <summary>Beats awaiting source approval</summary>
-          <ul id="tour-skipped"></ul>
-        </details>
+        <div class="tour-progress" aria-hidden="true"><span class="tour-progress-fill"></span></div>
+        <div class="tour-controls" role="group" aria-label="Tour controls">
+          <button type="button" id="tour-back" class="btn">← Back to globe</button>
+          <button type="button" id="tour-prev" class="btn">Previous stop</button>
+          <button type="button" id="tour-play" class="btn btn-primary" aria-pressed="false">Pause</button>
+          <button type="button" id="tour-next" class="btn">Next stop</button>
+          <button type="button" id="tour-replay" class="btn">Replay chapter</button>
+          <button type="button" id="tour-listen" class="btn" aria-pressed="true">🔊 Sound on</button>
+          <button type="button" id="tour-replay-line" class="btn">Replay line</button>
+          <label class="scrub">
+            <span class="scrub-label">Tour position</span>
+            <input type="range" id="tour-scrub" min="0" max="1000" step="1" value="0">
+          </label>
+          <output id="tour-time" class="num replay-time">0:00 / 0:00</output>
+        </div>
+        <div class="tour-plan-row">
+          <button type="button" id="tour-plan" class="btn btn-plan" aria-pressed="false" hidden>Show early route plan (dashed)</button>
+          <span id="tour-plan-note" class="note" hidden></span>
+        </div>
+        <ol id="tour-stops" class="replay-stops" aria-label="Chapter stops"></ol>
       </section>
 
       <div class="toolbar" role="toolbar" aria-label="Globe controls">
@@ -198,7 +205,7 @@
   <div id="announcer" class="visually-hidden" aria-live="polite" aria-atomic="true"></div>
 
   <footer class="site-footer">
-    <p class="build">Version 5 · Neo’s dialogue, wider guided view</p>
+    <p class="build">Version 5 · Neo’s recorded voice</p>
     <p>Mission facts from NASA. Landing markers use published coordinates at globe scale; journeys are schematic unless marked as sourced. Educational prototype.</p>
   </footer>
 </body>

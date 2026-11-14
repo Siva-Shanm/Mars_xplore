@@ -2,26 +2,38 @@
 // Camera, Neo, rover, wheels, route reveal, captions, the speech bubble, cards, science
 // effects and stops are all derived from (chapter, playhead).
 //
-// Version 4:
-// - Neo's words appear in a speech bubble beside him (docked under the canvas on narrow
-//   screens or when it would cover the subject), revealed in step with the line.
-// - Narration is on by default: the click that starts the tour unlocks speech. Speech can
-//   only hold a cue for a bounded time; it never drives progress.
+// Round 2:
+// - Neo's voice is bundled audio (NeoAudio): one reusable <audio> element plays the cue's
+//   segment of its chapter track. While a line plays, MEDIA TIME is the speech clock: the
+//   playhead follows audio.currentTime, so captions, Neo's mouth and on-screen marks stay
+//   on the words. The segment stops at its end so the next line never leaks into a hold.
+// - No device speech fallback. Muted, blocked or failed audio → the same tour runs on
+//   caption timing (the recorded line lengths), with a clear retry state.
 // - Required interaction checkpoints stop the playhead (not a Pause) until the visitor taps
 //   the highlighted object, its in-view hotspot, or presses Enter/Space on the hotspot.
-// - Everything the visitor must act on (hotspot, Continue, Next rover, transport) lives
-//   inside the stage, the "video player".
 // No Three.js import: without WebGL the same tour runs with HTML overlays.
 
 import { PlaybackClock, formatClock } from './replays.js'
-import { chapterRun, cueAt, activeLabel, activeCards, checkpoints } from './tour.js'
+import { chapterRun, cueAt, activeLabel, activeCards, checkpoints, spokenChars, counterAt, resolveCueId } from './tour.js'
 import { isSafeSourceUrl, resolveLocal } from './validate.js'
-import { Narrator } from './Narrator.js'
+import { NeoAudio } from './NeoAudio.js'
 
-const SEEK_GLIDE = 0.45
+const SEEK_GLIDE = 0.36 // was 0.45 s (Round 2: transitions −20%)
 const SOUND_KEY = 'marsxplore.neoSound'
-const AUDIO_NOTE = 'Narration audio isn’t available in this browser. Neo’s words appear in the speech bubble.'
+const STALL_NOTE_MS = 1500
+const STALL_ALERT_MS = 8000
 const span = (t, a, b) => { const x = (t - a) / (b - a || 1); return x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x) }
+
+const FIGURES = {
+  instrument: '<svg viewBox="0 0 240 110" role="img" aria-label="Labeled diagram: a rover arm holds an instrument over small spheres on layered rock"><rect x="0" y="80" width="240" height="30" fill="#7a4a32"/><path d="M0 88h240M0 96h240M0 104h240" stroke="#a26a4a" stroke-width="2"/><g fill="#3d3d4c">' +
+    '<circle cx="120" cy="78" r="5"/><circle cx="136" cy="80" r="4"/><circle cx="104" cy="81" r="4"/><circle cx="150" cy="79" r="3.5"/></g><path d="M20 30h50l40 22" stroke="#d9dde3" stroke-width="6" fill="none" stroke-linecap="round"/><rect x="104" y="48" width="26" height="16" rx="3" fill="#ffc35c"/>' +
+    '<path d="M117 64v8" stroke="#ffc35c" stroke-width="3"/><text x="140" y="44" fill="#e8eef5" font-size="11">instrument (illustration)</text><text x="160" y="72" fill="#e8eef5" font-size="11">spheres</text><text x="8" y="22" fill="#e8eef5" font-size="11">rover arm</text></svg>',
+  future: '<svg viewBox="0 0 260 120" role="img" aria-label="Illustration: a dormant rover with wheels, solar panels and electronics labeled for an imagined inspection"><rect x="0" y="92" width="260" height="28" fill="#7a4a32"/>' +
+    '<rect x="70" y="40" width="120" height="10" fill="#2b4a78" stroke="#8fb4ff"/><rect x="100" y="50" width="60" height="22" fill="#c9c2b4"/><rect x="122" y="18" width="5" height="22" fill="#c9c2b4"/><rect x="114" y="12" width="22" height="8" fill="#c9c2b4"/>' +
+    '<g fill="#3a3a3a" stroke="#999"><circle cx="92" cy="86" r="9"/><circle cx="130" cy="86" r="9"/><circle cx="168" cy="86" r="9"/></g><path d="M92 77l18-6h40l18 6" stroke="#999" stroke-width="3" fill="none"/>' +
+    '<g stroke="#5ff4ff" stroke-width="1.5" fill="none" stroke-dasharray="3 3"><path d="M60 36l18 6"/><path d="M200 70l-38-6"/><path d="M60 100l24-10"/></g>' +
+    '<g fill="#e8eef5" font-size="11"><text x="6" y="34">solar panels</text><text x="196" y="66">electronics</text><text x="6" y="112">wheels</text></g><text x="196" y="18" fill="#ffc35c" font-size="10">imagined</text></svg>',
+}
 
 function el(tag, attrs = {}, ...children) {
   const n = document.createElement(tag)
@@ -54,27 +66,26 @@ export class TourController {
     this.getGlobe = getGlobe
     this.onExit = onExit
     this.onExploreGlobe = onExploreGlobe
-    this.narrator = new Narrator()
+    this.audio = new NeoAudio()
+    this.hasAudio = tour.audio.size > 0
     this.soundOn = readSoundPref()
+    this.audioSuspended = false // "Continue with text" after a stall, until Retry or Listen
     this.run = null
     this.clock = null
-    this.token = 0
     this.reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
     this.inspect = null
     this.waiting = null // the checkpoint the playhead is stopped at
     this.done = new Set() // checkpoints passed (acted on or skipped by seeking)
-    this.heldFor = 0
     this.lastCueId = null
     this.lastFrameFromGlobe = 0
     this.planVisible = false
     this.stageError = false
-    this.audioNoteShown = false
+    this.alert = null
     this.bubble = { text: '', shown: -1, mode: null }
-    // Elements live both in the strip (#tour) and in the stage; ids are unique.
     this.q = (s) => document.querySelector(s)
     this._wire()
     document.addEventListener('visibilitychange', () => {
-      // Pause on hide; the visitor resumes explicitly.
+      // Pause on hide, keep the position; the visitor resumes explicitly.
       if (document.hidden && this.clock?.playing) { this.pause(); this.announce('Tour paused.') }
     })
     matchMedia('(prefers-reduced-motion: reduce)').addEventListener('change', (e) => { this.reduced = e.matches; this._sync(true) })
@@ -89,18 +100,23 @@ export class TourController {
   _wire() {
     const q = this.q
     const on = (sel, fn) => q(sel)?.addEventListener('click', fn)
+    on('#tour-back', () => this.exit())
     on('#hud-back', () => this.exit())
+    on('#tour-play', () => this.togglePlay())
     on('#hud-play', () => this.togglePlay())
-    on('#hud-tools', () => this.togglePanel())
-    on('#tour-panel-close', () => this.togglePanel(false))
     on('#tour-prev', () => this.step(-1))
+    on('#hud-prev', () => this.step(-1))
     on('#tour-next', () => this.step(1))
+    on('#hud-next', () => this.step(1))
     on('#tour-replay', () => { this.seek(0, false); this.play() })
     on('#tour-listen', () => this.setSound(!this.soundOn))
     on('#neo-sound', () => this.setSound(!this.soundOn))
+    on('#audio-retry', () => this.retryAudio())
+    on('#audio-text', () => this.continueWithText())
     on('#tour-replay-line', () => this.replayLine())
+    on('#tour-inspect', () => this.openInspect())
     on('#tour-inspect-close', () => this.closeInspect())
-    on('#tour-hotspot', () => this.actOnOffer('hotspot'))
+    on('#tour-hotspot', () => this.satisfyCheckpoint('hotspot'))
     on('#tour-plan', () => {
       this.planVisible = !this.planVisible
       this.getGlobe()?.setPlanVisible(this.planVisible)
@@ -121,13 +137,12 @@ export class TourController {
 
   startExpedition() { this.start('pf', { withIntro: true, expedition: true }) }
 
-  /** Call from a click/tap handler: the gesture unlocks speech in strict browsers. */
+  /** Call from a click/tap handler: the gesture unlocks Neo's audio in strict browsers. */
   start(chapterId, { withIntro = false, expedition = false, autoplay = true, at = 0 } = {}) {
     const run = chapterRun(this.tour, chapterId, { withIntro })
-    if (!run) return
-    this.token++
-    this.narrator.cancel()
-    if (this.soundOn) { this.narrator.setEnabled(true); this.narrator.unlock() }
+    if (!run) throw new Error(`Unknown chapter ${chapterId}`)
+    this.audio.stop()
+    if (this.soundOn && this.hasAudio) this.audio.unlock(run.cues.find((c) => c.audio)?.audio.url)
     this.run = run
     this.cps = checkpoints(run)
     this.expedition = expedition || this.expedition
@@ -136,48 +151,48 @@ export class TourController {
     this.inspect = null
     this.waiting = null
     this.done = new Set(this.cps.filter((c) => c.t < at - 1e-6).map((c) => c.id))
-    this.heldFor = 0
     this.lastCueId = null
     this.planVisible = false
     this.stageError = false
     this.bubble = { text: '', shown: -1, mode: null }
+    this._setAlert(null)
     this._renderChapter()
     this.root.hidden = false
     this.root.classList.add('is-active')
     this.q('#stage-hud').hidden = false
-    this.q('#layout')?.classList.add('is-touring')
-    this.togglePanel(false, { focus: false })
     const globe = this.getGlobe()
     if (globe) {
       globe.beginTour()
-      try { globe.loadTourStage(chapterId, run, this.tour.approvals) } catch (err) {
+      try { globe.loadTourStage(chapterId, run) } catch (err) {
         console.error('[tour] stage failed', err)
         this.stageError = true
       }
     }
-    if (!this.narrator.supported && this.soundOn) this._showAudioNote()
+    if (this.soundOn && !this.hasAudio) this._setAlert('missing')
     this._ensureLoop()
-    if (autoplay) this.play()
+    if (autoplay) this.play() // inside the gesture: a line due at t=0 starts audibly now
     this._sync(true)
     this.q('#hud-play').focus({ preventScroll: true })
     this.announce(`${run.title}. ${run.cues.length} stops. ${globe ? '' : '3D view unavailable; Neo’s words continue as captions.'}`)
   }
 
-  /** Re-create the 3D side after a renderer loss: same chapter, cue and playhead, paused. */
-  resume3D() {
+  /**
+   * Attach the 3D side: after a renderer loss (same chapter, cue and playhead, paused), or when
+   * the globe finishes its first load after the visitor already started the tour (keep playing).
+   */
+  resume3D({ keepPlaying = false } = {}) {
     const globe = this.getGlobe()
     if (!globe || !this.run) return
-    this.pause()
+    if (!keepPlaying) this.pause()
     globe.beginTour()
-    try { globe.loadTourStage(this.run.id, this.run, this.tour.approvals); this.stageError = false } catch { this.stageError = true }
+    try { globe.loadTourStage(this.run.id, this.run); this.stageError = false } catch { this.stageError = true }
     this._sync(true)
   }
 
   exit({ silent = false } = {}) {
     if (!this.run) return
     const id = this.run.id
-    this.token++
-    this.narrator.cancel()
+    this.audio.stop()
     this.run = null
     this.clock = null
     this.inspect = null
@@ -187,10 +202,7 @@ export class TourController {
     this.ov.cards.replaceChildren()
     this.ov.banner.hidden = true
     this.ov.neoTag.hidden = true
-    for (const s of ['#stage-hud', '#neo-bubble', '#neo-dock', '#neo-sound', '#tour-hotspot', '#stage-action', '#tour-end', '#neo-audio-note', '#tour-panel']) this.q(s).hidden = true
-    this.q('#hud-tools').setAttribute('aria-expanded', 'false')
-    this.panelOpen = false
-    this.q('#layout')?.classList.remove('is-touring')
+    for (const s of ['#stage-hud', '#neo-bubble', '#neo-dock', '#neo-sound', '#tour-hotspot', '#stage-action', '#tour-end', '#neo-audio-alert', '#tour-counter']) this.q(s).hidden = true
     this.getGlobe()?.endTour()
     if (!silent) this.announce('Tour closed. Back to the globe.')
     this.onExit?.(id, { silent })
@@ -210,25 +222,21 @@ export class TourController {
     if (!this.clock) return
     if (this.clock.time >= this.clock.duration - 1e-3) { this.clock.seek(0); this.done.clear() }
     this.clock.play()
-    this.heldFor = 0
-    // Restart only the active line if we resume inside it (speech cannot resume reliably).
-    const c = cueAt(this.run, this.clock.time)
-    if (!this.waiting && c.text && this.clock.time >= c.speakStart && this.clock.time < c.speakEnd) this.narrator.speak(c.text, c.id)
+    this._engageAudio()
     this._sync(true)
   }
 
   pause() {
     if (!this.clock) return
     this.clock.pause()
-    this.narrator.cancel()
+    this.audio.stop()
     this._sync(true)
   }
 
   /** Seek pauses at the target. Checkpoints before the target count as passed (skipped). */
   seek(t, glide = true) {
     if (!this.clock) return
-    this.narrator.cancel()
-    this.heldFor = 0
+    this.audio.stop()
     this.inspect = null
     this.waiting = null
     this.done = new Set(this.cps.filter((c) => c.t < t - 1e-6).map((c) => c.id))
@@ -246,8 +254,10 @@ export class TourController {
     this.seek(cues[i].start)
   }
 
+  /** Seek to a stop by ID; old IDs of removed beats resolve to a valid scene. */
   seekCue(id) {
-    const c = this.run?.cues.find((x) => x.id === id)
+    const real = resolveCueId(this.tour, id)
+    const c = this.run?.cues.find((x) => x.id === real)
     if (!c) return false
     this.seek(c.start)
     return true
@@ -263,41 +273,86 @@ export class TourController {
   setSound(on) {
     this.soundOn = !!on
     writeSoundPref(this.soundOn)
-    this.narrator.setEnabled(this.soundOn)
     if (this.soundOn) {
-      this.narrator.unlock()
-      if (!this.narrator.supported) this._showAudioNote()
-      if (this.clock?.playing && !this.waiting) {
-        const c = cueAt(this.run, this.clock.time)
-        if (c.text && this.clock.time >= c.speakStart && this.clock.time < c.speakEnd) this.narrator.speak(c.text, c.id)
-      }
+      this.audioSuspended = false
+      if (this.hasAudio) {
+        if (this.audio.status === 'blocked' || this.audio.status === 'error') this.audio.reset()
+        this.audio.unlock(cueAt(this.run ?? { cues: [{}] }, this.clock?.time ?? 0)?.audio?.url)
+        this._engageAudio() // inside the Listen gesture
+      } else this._setAlert('missing')
+    } else {
+      this.audio.stop()
+      this._setAlert(null)
     }
     this._syncSoundButtons()
     this.announce(this.soundOn ? 'Sound on.' : 'Sound off. Neo’s words stay in the speech bubble.')
   }
 
+  /** Retry after a failed, blocked or stalled request (a click: also re-unlocks). */
+  retryAudio() {
+    this.audioSuspended = false
+    this.audio.reset()
+    if (!this.soundOn) { this.setSound(true); return }
+    const c = this.run && cueAt(this.run, this.clock.time)
+    this.audio.unlock(c?.audio?.url)
+    this._setAlert(null)
+    if (this.clock && !this.clock.playing && !this.waiting && !this.inspect) this.clock.play()
+    this._engageAudio()
+    this._sync(true)
+  }
+
+  /** Stalled audio: continue the scene on caption timing. Listen or Retry brings sound back. */
+  continueWithText() {
+    this.audioSuspended = true
+    this.audio.stop()
+    this._setAlert(null)
+    this.announce('Continuing with Neo’s words as text.')
+    this._sync(true)
+  }
+
   _syncSoundButtons() {
-    const label = this.soundOn ? '🔊 Sound on' : '🔇 Sound off'
+    const label = this.soundOn ? '🔊 Sound on' : '🔈 Listen'
     for (const s of ['#tour-listen', '#neo-sound']) {
       const b = this.q(s)
       if (!b) continue
       b.textContent = label
       b.setAttribute('aria-pressed', String(this.soundOn))
-      b.setAttribute('aria-label', this.soundOn ? 'Sound on. Press to mute Neo' : 'Sound off. Press to hear Neo')
+      b.setAttribute('aria-label', this.soundOn ? 'Sound on. Press to mute Neo' : 'Listen: press to hear Neo')
     }
   }
 
-  _showAudioNote() {
-    if (this.audioNoteShown) return
-    this.audioNoteShown = true
-    const n = this.q('#neo-audio-note')
-    n.textContent = AUDIO_NOTE
-    n.hidden = false
-    const strip = this.q('#tour-audio-note')
-    strip.textContent = AUDIO_NOTE
-    strip.hidden = false
-    clearTimeout(this._noteTimer)
-    this._noteTimer = setTimeout(() => { n.hidden = true }, 9000)
+  /** Audio problem banner inside the view. kind: blocked | error | stalled | missing | null */
+  _setAlert(kind) {
+    if (kind === this.alert) return
+    this.alert = kind
+    const box = this.q('#neo-audio-alert')
+    if (!kind) { box.hidden = true; return }
+    const text = {
+      blocked: 'Your browser blocked Neo’s voice. Tap Retry sound to hear him. His words continue in the speech bubble.',
+      error: 'Neo’s voice couldn’t load. His words continue in the speech bubble.',
+      stalled: 'Neo’s voice is taking a while to load.',
+      loading: 'Loading Neo’s voice…',
+      missing: 'Neo’s recorded voice isn’t available. His words appear in the speech bubble.',
+    }[kind]
+    box.querySelector('.neo-audio-alert-text').textContent = text
+    this.q('#audio-retry').hidden = kind === 'missing' || kind === 'loading'
+    this.q('#audio-text').hidden = kind !== 'stalled'
+    box.classList.toggle('is-quiet', kind === 'loading')
+    box.hidden = false
+    if (kind !== 'loading') this.announce(text)
+  }
+
+  /** Start (or resume mid-line) the voice for the cue under the playhead. */
+  _engageAudio() {
+    if (!this.run || !this.clock?.playing || this.waiting || this.inspect || this.clock.seekTween) return
+    if (!this.soundOn || this.audioSuspended || !this.hasAudio) return
+    const t = this.clock.time
+    const c = cueAt(this.run, t)
+    if (!c.text || !c.audio) return
+    if (t < c.speakStart - 1e-3 || t >= c.speakEnd - 0.08) return
+    if (this.audio.engaged(c.id)) return
+    if (this.audio.trackFailed(c.audio.url)) { this._setAlert('error'); return } // captions continue; Retry clears it
+    this.audio.play(c.id, c.audio, t - c.speakStart)
   }
 
   // -------------------------------------------------------------- checkpoints
@@ -322,15 +377,16 @@ export class TourController {
     this.announce(`${cp.label.replace(/^Tap /, '')}. Drag to look around, then choose Continue the tour.`)
   }
 
-  /** Inspection: hold the current moment; Close restores it and the prior play intent. */
-  openInspect(o) {
-    if (!this.run || !o) return
-    this.inspect = { target: o.target, label: o.label, yaw: 0, pitch: 0, wasPlaying: this.clock.playing, cueId: o.id }
+  openInspect() {
+    if (!this.run) return
+    const c = cueAt(this.run, this.clock.time)
+    if (!c.inspect) return
+    this.inspect = { target: c.inspect.target, label: c.inspect.label, yaw: 0, pitch: 0, wasPlaying: this.clock.playing }
     this.clock.pause()
-    this.narrator.cancel()
+    this.audio.stop()
     this._sync(true)
     this.q('#tour-inspect-close').focus({ preventScroll: true })
-    this.announce(`${o.aria || o.label}. Drag to look around, then continue.`)
+    this.announce(`${c.inspect.label}. Drag to look around, then continue.`)
   }
 
   closeInspect() {
@@ -341,22 +397,13 @@ export class TourController {
       this.done.add(ins.checkpoint.id)
       this.waiting = null
       this.clock.play()
-    } else if (ins.wasPlaying) this.clock.play()
+      this._sync(true)
+      this.q('#hud-play').focus({ preventScroll: true })
+      return
+    }
     this._sync(true)
-    const hs = this.q('#tour-hotspot')
-    ;(hs.hidden ? this.q('#hud-play') : hs).focus({ preventScroll: true })
-  }
-
-  /** "Tour controls" disclosure inside the view. */
-  togglePanel(open = !this.panelOpen, { focus = true } = {}) {
-    this.panelOpen = !!open
-    const panel = this.q('#tour-panel')
-    const btn = this.q('#hud-tools')
-    panel.hidden = !this.panelOpen
-    btn.setAttribute('aria-expanded', String(this.panelOpen))
-    if (!focus) return
-    if (this.panelOpen) this.q('#tour-scrub').focus({ preventScroll: true })
-    else btn.focus({ preventScroll: true })
+    if (ins.wasPlaying) this.play()
+    this.q('#hud-play').focus({ preventScroll: true })
   }
 
   inspectDrag(dx, dy) {
@@ -391,23 +438,31 @@ export class TourController {
     if (!clock) return
     const before = clock.time
     const cur = cueAt(this.run, before)
-    let hold = !!this.waiting || !!this.inspect
-    // Speech may hold the cue at the end of its line, for a bounded time only.
-    if (!hold && clock.playing && !clock.seekTween && cur.text && before >= cur.speakEnd - 1e-3 && this.narrator.speakingFor(cur.id)) {
-      this.heldFor += dt
-      hold = this.heldFor < cur.speakDur * 0.6 + 4
-    } else if (before < cur.speakEnd - 1e-3) this.heldFor = 0
-    if (!hold) clock.tick(dt)
+    const hold = !!this.waiting || !!this.inspect
+    this.audio.check()
+    // While the voice carries this line, media time is the speech clock.
+    let media = null
+    if (!hold && clock.playing && !clock.seekTween && this.audio.engaged(cur.id)) {
+      const rel = this.audio.relTime(cur.id)
+      if (rel != null) media = Math.min(cur.speakEnd, cur.speakStart + Math.min(rel, cur.speakDur))
+    }
+    if (media != null) clock.time = Math.max(before, media)
+    else if (!hold) clock.tick(dt)
     let t = clock.time
+    // Stalled voice: hold the scene; after a while offer Retry or Continue with text.
+    if (this.audio.engaged(cur.id) && clock.playing && !hold) {
+      const ms = this.audio.stalledFor()
+      this._setAlert(ms > STALL_ALERT_MS ? 'stalled' : ms > STALL_NOTE_MS ? 'loading' : null)
+    } else if (this.alert === 'loading' || this.alert === 'stalled') this._setAlert(null)
+    if (this.soundOn && (this.audio.status === 'blocked' || this.audio.status === 'error')) this._setAlert(this.audio.status)
     // Required checkpoint: stop exactly there and wait for the visitor (not a Pause).
     if (clock.playing && !this.waiting) {
-      const cp = this.cps.find((c) => c.required && !this.done.has(c.id) && before <= c.t + 1e-6 && t >= c.t - 1e-6)
+      const cp = this.cps.find((c) => !this.done.has(c.id) && before <= c.t + 1e-6 && t >= c.t - 1e-6)
       if (cp) {
         clock.time = cp.t
-        t = cp.t
         this.waiting = cp
         this.waitStart = performance.now()
-        this.narrator.cancel()
+        this.audio.stop()
         this._sync(true)
         this.announce(`${cp.prompt} ${cp.label}, or press the button in the view.`)
         const hs = this.q('#tour-hotspot')
@@ -415,11 +470,16 @@ export class TourController {
         return
       }
     }
-    // One-shot side effect: speak a line only when forward playback crosses its start.
+    // One-shot side effect: start a line only when forward playback crosses its start.
     if (clock.playing && t > before) {
-      for (const c of this.run.cues) if (c.text && before < c.speakStart && c.speakStart <= t) this.narrator.speak(c.text, c.id)
+      for (const c of this.run.cues) {
+        if (c.text && before < c.speakStart && c.speakStart <= t) {
+          if (this.soundOn && !this.audioSuspended && c.audio) { clock.time = c.speakStart; t = c.speakStart }
+          this._engageAudio()
+          break
+        }
+      }
     }
-    if (this.soundOn && this.narrator.failure) this._showAudioNote()
     this._sync(false)
   }
 
@@ -435,9 +495,9 @@ export class TourController {
       view = 'globe'
       const g = c.globe || { from: 'current', to: run.mission }
       let k
-      if (c.id === 'intro') k = span(τ, g.flyStart ?? 0, c.duration - 0.6)
-      else if (c.globeLead) k = span(τ, 0, c.globeLead - 0.3)
-      else k = span(τ, 0, 4)
+      if (c.id === 'intro') k = span(τ, g.flyStart ?? 0, Math.max((g.flyStart ?? 0) + 1, c.duration - 0.5))
+      else if (c.globeLead) k = span(τ, 0, c.globeLead - 0.25)
+      else k = span(τ, 0, 3.2)
       globe = { from: g.from, to: g.to, k: this.reduced ? 1 : k }
     }
     const n = c.neo || {}
@@ -450,198 +510,106 @@ export class TourController {
     if (this.waiting) { action = 'pointHold'; target = this.waiting.target; nτ = (performance.now() - (this.waitStart || 0)) / 1000 }
     if (this.stageError) { action = 'error'; target = 'viewer' }
     const accentOn = !this.waiting && n.accent && τ >= (n.accentFrom ?? 0) && τ < n.accent.until
-    // Mouth moves only while words are visibly being delivered: audio playing, or the
-    // bubble revealing the line. Never while paused, inspecting or waiting.
-    const audio = this.narrator.speakingFor(c.id)
+    // Mouth moves only while words are being delivered: the voice audibly playing, or (no
+    // voice) the bubble revealing the line. Never while loading, paused, inspecting or waiting.
+    const carrying = this.audio.engaged(c.id)
+    const audible = this.audio.speaking(c.id)
     const revealing = !!c.text && t >= c.speakStart && t < c.speakEnd
-    const speaking = playing && (audio || revealing)
-    const held = speaking && t >= c.speakEnd - 1e-3
+    const speaking = playing && (audible || (revealing && !carrying))
     const label = activeLabel(c, τ)
-    const offer = this._offer(c, τ, view)
     return {
       t, cue: c, τ, view, globe, playing, reduced: this.reduced, inspect: this.inspect, mission: run.mission,
-      // 'waiting' drives the highlight, hotspot projection and canvas tap for both a
-      // required checkpoint and an optional offer.
-      waiting: this.waiting || offer, offer, highlightSites: !!c.highlightSites,
+      waiting: this.waiting, highlightSites: !!c.highlightSites,
       label: label && !(view === 'globe' && !['sojourner', 'spirit', 'opportunity'].includes(label.anchor)) ? label : null,
       neo: {
         action, target, expr: this.stageError ? 'error' : (this.waiting ? 'smile' : (n.expr || 'smile')), τ: nτ, side: n.side || 'right',
-        speaking, mouthPhase: held ? wallT : t, t: this.waiting ? wallT : t, reduced: this.reduced,
+        speaking, mouthPhase: t, t: this.waiting ? wallT : t, reduced: this.reduced,
         idleOk: (playing || !!this.waiting) && !this.reduced,
-        nodAt: n.nodAt != null ? (c.speakStart - c.start) + n.nodAt : null, accent: accentOn ? { expr: n.accent.expr, until: Infinity } : null,
+        nodAt: n.nodAt != null ? n.nodAt : null, accent: accentOn ? { expr: n.accent.expr, until: Infinity } : null,
         duration: c.duration,
       },
     }
   }
 
-  /** The one contextual action offered right now (optional inspection/activation), or null. */
-  _offer(c, τ, view) {
-    if (this.waiting || this.inspect || this.stageError) return null
-    const cp = c.checkpoint
-    if (cp && !cp.required && τ >= cp.atRel - 1e-6 && τ < c.duration - 0.05) {
-      if (cp.kind === 'activate' && τ > cp.atRel + 0.25) return null // the magnet is already on
-      return { ...cp, source: 'interaction' }
-    }
-    if (c.inspect && τ >= (c.inspect.at ?? 0) && view === 'surface') {
-      return { id: c.id, kind: 'inspect', target: c.inspect.target, label: c.inspect.label, aria: c.inspect.label, source: 'inspect' }
-    }
-    return null
-  }
-
-  /** Visitor used the offered action (hotspot, canvas tap on the feature, or keyboard). */
-  actOnOffer(source = 'hotspot') {
-    if (!this.run) return
-    if (this.waiting) { this.satisfyCheckpoint(source); return }
-    const fs = this._frameState()
-    const o = fs.offer
-    if (!o) return
-    if (o.kind === 'activate') {
-      // Switch on now: jump to the activation moment and keep playing.
-      this.clock.time = Math.max(this.clock.time, o.t + 0.3)
-      if (!this.clock.playing) this.clock.play()
-      this.announce('Magnet on. Watch the dust.')
-      this._sync(true)
-      return
-    }
-    this.openInspect(o)
-  }
-
   /** Bubble content for the current frame: {text, chars, kind} or null. */
   _bubbleContent(fs) {
     const c = fs.cue
-    if (this.inspect) {
-      // On phones the in-view Continue + note already say this; keep the view clear.
-      if ((this._lastLayout?.size?.w ?? 1000) < 600) return null
-      return { text: 'Take a close look. Continue when you’re ready.', chars: Infinity, kind: 'prompt' }
-    }
+    if (this.inspect) return { text: this.inspect.checkpoint ? 'Take a close look. Continue when you’re ready.' : 'Have a look around!', chars: Infinity, kind: 'prompt' }
     if (this.waiting) return { text: this.waiting.prompt, chars: Infinity, kind: 'prompt' }
     if (!c.text || fs.t < c.speakStart - 1e-6 || fs.t >= c.end - 1e-6) return null
     if (this.reduced) return { text: c.text, chars: Infinity, kind: 'line' }
-    // Reveal in step with the line; never show less than the voice has reached.
-    const est = Math.ceil(c.text.length * Math.min(1, (fs.t - c.speakStart) / (c.speakDur * 0.92)))
-    const spoken = this.narrator.spokenChars(c.id)
-    return { text: c.text, chars: Math.max(est, spoken), kind: 'line' }
+    // Voice slow to load: show the whole line so it can be read while the scene holds.
+    if (this.audio.engaged(c.id) && this.audio.stalledFor() > STALL_NOTE_MS) return { text: c.text, chars: Infinity, kind: 'line' }
+    return { text: c.text, chars: spokenChars(c, fs.t - c.speakStart), kind: 'line' }
   }
 
-  /** Called by the renderer each frame with Neo's rect (+ head), the subject and the action anchor. */
+  /** Called by the renderer each frame with Neo's rect, the subject and the hotspot position. */
   layout({ neoRect, subjects = [], hotspot, size }) {
     if (!this.run) return
     this._lastLayout = { neoRect, subjects, hotspot, size }
-    const narrow = (size?.w ?? 0) < 600
-    // Where the action would float (beside the feature), so the bubble can avoid it.
-    const hs = this.q('#tour-hotspot')
-    const actionAtFeature = !hs.hidden && hotspot?.visible && !narrow
-    this._actionRect = actionAtFeature ? { x: hotspot.x - 30, y: hotspot.y - 30, w: 220, h: 60 } : null
     this._placeBubble()
-    // Neo tag and sound toggle sit by Neo's corner.
     const tag = this.ov.neoTag
     const snd = this.q('#neo-sound')
     if (neoRect?.w) {
       tag.style.transform = `translate(${neoRect.x}px, ${Math.max(0, neoRect.y - 20)}px)`
       tag.style.width = `${neoRect.w}px`
       snd.hidden = false
+      const narrow = (size?.w ?? 0) < 600
       tag.classList.toggle('is-narrow', narrow)
-      // Bottom edge of Neo's corner, on the inward side, clear of the bubble and the bar.
-      const sw = snd.offsetWidth || 104
-      const sx = neoRect.side === 'left' ? neoRect.x + neoRect.w - sw * (narrow ? 0.9 : 0.4) : neoRect.x - sw * (narrow ? 0.1 : 0.6)
-      snd.style.transform = `translate(${Math.max(6, Math.min((size?.w ?? 0) - sw - 6, sx)).toFixed(0)}px, ${(neoRect.y + neoRect.h - 44).toFixed(0)}px)`
-    } else snd.hidden = true
-    // Action: beside the highlighted feature, or by Neo's dialogue on phones / when off screen.
-    if (!hs.hidden && !hs.classList.contains('is-docked')) {
-      if (actionAtFeature) {
-        hs.classList.remove('is-by-neo')
-        hs.style.transform = `translate(${hotspot.x.toFixed(0)}px, ${hotspot.y.toFixed(0)}px)`
+      if (narrow) {
+        const sx = neoRect.side === 'left' ? neoRect.x : neoRect.x + neoRect.w - (snd.offsetWidth || 96)
+        snd.style.transform = `translate(${Math.max(6, sx)}px, ${Math.max(6, neoRect.y - 40)}px)`
       } else {
-        hs.classList.add('is-by-neo')
-        const br = this._bubbleRect
-        const r = neoRect
-        const hw = hs.offsetWidth || 160
-        let x
-        let y
-        const hh = hs.offsetHeight || 46
-        if (br) {
-          x = r?.side === 'left' ? br.x + br.w - hw : br.x
-          // Immediately below the dialogue, unless that is Neo's head: then just above it.
-          y = br.y + br.h + 10
-          const headY = r?.head?.y ?? r?.y ?? Infinity
-          if (br.kind === 'above' || y + hh > headY - 4) y = br.y - hh - 8
-          if (y < 8) y = br.y + br.h + 10
-        }
-        else if (r?.w) { x = r.side === 'left' ? r.x + r.w + 8 : r.x - hw - 8; y = r.y + r.h * 0.3 }
-        else { x = 12; y = (size?.h ?? 300) - 130 }
-        x = Math.max(8, Math.min((size?.w ?? 0) - hw - 8, x))
-        y = Math.max(8, Math.min(y, (size?.h ?? 0) - 120))
-        hs.style.transform = `translate(${x.toFixed(0)}px, ${y.toFixed(0)}px)`
+        const sx = neoRect.side === 'left' ? neoRect.x + neoRect.w + 6 : neoRect.x - 6 - (snd.offsetWidth || 110)
+        snd.style.transform = `translate(${Math.max(6, sx)}px, ${neoRect.y + neoRect.h - 46}px)`
       }
+    } else snd.hidden = true
+    const hs = this.q('#tour-hotspot')
+    if (!hs.hidden) {
+      const docked = !hotspot || !hotspot.visible
+      hs.classList.toggle('is-docked', docked)
+      if (!docked) hs.style.transform = `translate(${hotspot.x}px, ${hotspot.y}px)`
+      else hs.style.transform = ''
     }
-    // Cards, the bar and the tools panel take the side away from Neo.
     const side = neoRect?.side || 'right'
     this.ov.cards.dataset.side = side
     this.q('#stage-hud').dataset.side = side
-    this.q('#tour-panel').dataset.side = side
+    this.q('#tour-counter').dataset.side = side
   }
 
-  /**
-   * Speech bubble beside Neo, tail anchored to his head (projected through his own
-   * camera and corner viewport). Tries above-head and inward-side placements in normal
-   * and compact widths, keeps inside the stage, and avoids covering the rover, the clue
-   * and the action. Without Neo or WebGL, a compact "Neo" dialogue box is used instead.
-   */
   _placeBubble() {
     const b = this.bubble
     const bubble = this.q('#neo-bubble')
     const dock = this.q('#neo-dock')
     const L = this._lastLayout
-    if (!b.text) { bubble.hidden = true; dock.hidden = true; this._bubbleRect = null; return }
+    if (!b.text) { bubble.hidden = true; dock.hidden = true; return }
     const r = L?.neoRect
     const W = L?.size?.w ?? 0
-    const H = L?.size?.h ?? 0
-    let mode = !this.getGlobe() || !r?.w ? 'dock' : 'float'
-    this._bubbleRect = null
+    let mode = !this.getGlobe() || !r?.w || W < 600 ? 'dock' : 'float'
     if (mode === 'float') {
-      const narrow = W < 600
-      bubble.classList.toggle('is-compact', narrow)
-      const head = r.head || { x: r.x + r.w / 2, y: r.y + r.h * 0.12 }
-      const avoid = [...L.subjects.map((s) => ({ x: s.x - Math.max(20, s.r), y: s.y - Math.max(20, s.r), w: 2 * Math.max(20, s.r), h: 2 * Math.max(20, s.r) }))]
-      if (this._actionRect) avoid.push(this._actionRect)
-      const overlap = (x, y, w, h) => avoid.reduce((a, o) => a + Math.max(0, Math.min(x + w, o.x + o.w) - Math.max(x, o.x)) * Math.max(0, Math.min(y + h, o.y + o.h) - Math.max(y, o.y)), 0)
-      const widths = narrow ? [Math.min(250, W * 0.68), Math.min(200, W * 0.56)] : [Math.min(340, W * 0.4), 260]
-      let best = null
-      for (const maxW of widths) {
+      bubble.dataset.side = r.side
+      let placed = false
+      for (const maxW of [Math.min(340, W * 0.42), 260, 210]) {
         bubble.style.maxWidth = `${maxW}px`
         const bw = Math.min(maxW, bubble.offsetWidth || maxW)
         const bh = bubble.offsetHeight || 90
-        const inward = r.side === 'left' ? 1 : -1
-        const cands = [
-          // Above the head, extending toward the centre of the stage.
-          { kind: 'above', x: inward > 0 ? head.x - 34 : head.x - bw + 34, y: head.y - 14 - bh },
-          // Beside Neo, toward the centre, vertically around the head.
-          { kind: 'side', x: inward > 0 ? r.x + r.w + 4 : r.x - bw - 4, y: head.y - bh * 0.35 },
-        ]
-        for (const c of cands) {
-          c.x = Math.max(8, Math.min(W - bw - 8, c.x))
-          c.y = Math.max(8, Math.min(H - bh - 66, c.y))
-          c.w = bw; c.h = bh
-          c.cost = overlap(c.x, c.y, bw, bh) + (c.kind === 'side' ? 1 : 0)
-          if (!best || c.cost < best.cost) best = { ...c, maxW }
-        }
-        if (best.cost <= 1) break
+        const x = r.side === 'left' ? Math.min(W - bw - 8, r.x + r.w * 0.35) : Math.max(8, r.x + r.w * 0.65 - bw)
+        const y = Math.max(8, r.y + r.h * 0.12 - bh)
+        const hit = L.subjects.some((s) => {
+          const nx = Math.max(x, Math.min(s.x, x + bw))
+          const ny = Math.max(y, Math.min(s.y, y + bh))
+          return (nx - s.x) ** 2 + (ny - s.y) ** 2 < Math.max(20, s.r) ** 2
+        })
+        if (!hit) { bubble.style.transform = `translate(${x.toFixed(0)}px, ${y.toFixed(0)}px)`; placed = true; break }
       }
-      bubble.style.maxWidth = `${best.maxW}px`
-      bubble.dataset.tail = best.kind
-      bubble.dataset.side = r.side
-      // Tail: x offset (above) or y offset (side) toward Neo's head, clamped inside the bubble.
-      bubble.style.setProperty('--tail-x', `${Math.max(16, Math.min(best.w - 30, head.x - best.x - 9)).toFixed(0)}px`)
-      bubble.style.setProperty('--tail-y', `${Math.max(14, Math.min(best.h - 30, head.y - best.y - 9)).toFixed(0)}px`)
-      bubble.style.transform = `translate(${best.x.toFixed(0)}px, ${best.y.toFixed(0)}px)`
-      this._bubbleRect = best
+      if (!placed) mode = 'dock'
     }
     if (mode !== b.mode) {
       b.mode = mode
       bubble.hidden = mode !== 'float'
       dock.hidden = mode !== 'dock'
+      this.ov.neoTag.classList.toggle('is-covered', mode === 'float')
     }
-    this.ov.neoTag.classList.toggle('is-covered', mode === 'float')
   }
 
   _syncBubble(fs) {
@@ -650,7 +618,6 @@ export class TourController {
     const text = content?.text ?? ''
     const chars = content ? Math.min(text.length, content.chars) : 0
     if (text !== b.text || chars !== b.shown || (content?.kind ?? '') !== b.kind) {
-      // Cut at a word end so the reveal never shows half a word.
       let cut = chars
       if (cut < text.length) { const sp = text.indexOf(' ', cut); cut = sp === -1 ? text.length : sp }
       const shown = text.slice(0, cut)
@@ -665,6 +632,22 @@ export class TourController {
       else if (appear) b.mode = null
     }
     this._placeBubble()
+  }
+
+  _syncCounter(fs) {
+    const box = this.q('#tour-counter')
+    const c = fs.cue
+    const n = fs.view === 'surface' ? counterAt(c, this.reduced ? c.duration : fs.τ) : null
+    if (n == null) { if (!box.hidden) box.hidden = true; return }
+    const passed = c.counter.transitionAt != null && (this.reduced || fs.τ >= c.counter.transitionAt)
+    const key = `${c.id}:${n}:${passed}`
+    if (box.dataset.key === key) return
+    box.dataset.key = key
+    box.querySelector('.tour-counter-label').textContent = c.counter.label
+    box.querySelector('.tour-counter-n').textContent = String(n)
+    box.querySelector('.tour-counter-note').textContent = passed ? c.counter.transition : c.counter.note
+    box.classList.toggle('is-beyond', n > 90)
+    box.hidden = false
   }
 
   // --------------------------------------------------------------------- UI
@@ -689,6 +672,9 @@ export class TourController {
     const timeText = `${formatClock(t)} / ${formatClock(run.duration)}`
     if (q('#tour-time').textContent !== timeText) q('#tour-time').textContent = timeText
     const label = clock.playing ? 'Pause' : clock.ended ? 'Play again' : 'Resume'
+    const sp = q('#tour-play')
+    if (sp.textContent !== label) sp.textContent = label
+    sp.setAttribute('aria-pressed', String(clock.playing))
     const hp = q('#hud-play')
     if (hp.getAttribute('aria-label') !== label) {
       hp.setAttribute('aria-label', label)
@@ -702,9 +688,7 @@ export class TourController {
       const changed = c.id !== this.lastCueId
       this.lastCueId = c.id
       q('#tour-stop').textContent = `Stop ${c.index + 1} of ${run.cues.length}: ${c.title}`
-      const ci = ['pf', 'sp', 'op'].indexOf(run.id)
-      q('#hud-stop').textContent = `${ci >= 0 ? `Ch ${ci + 1}/3 · ` : ''}Stop ${c.index + 1}/${run.cues.length}`
-      q('#tour-line').textContent = c.text ?? (c.fallbackActive ? '(No narration for this beat: the approved fallback is shown.)' : '')
+      q('#tour-line').textContent = c.text ?? ''
       q('#tour-sources-list').replaceChildren(...this._sourceItems(c.sourceIds))
       for (const [i, li] of [...q('#tour-stops').children].entries()) {
         const b = li.querySelector('button')
@@ -719,7 +703,6 @@ export class TourController {
     }
     if (this.ov.banner.dataset.view !== fs.view) { this.ov.banner.dataset.view = fs.view; this.ov.banner.hidden = !this.ov.banner.textContent || fs.view === 'globe' }
 
-    // Object label (fixed copy in the strip when it can't float in the view).
     const lab = this.waiting ? null : fs.label
     const fixed = q('#tour-label')
     const labelText = lab ? lab.text : ''
@@ -728,42 +711,38 @@ export class TourController {
       fixed.replaceChildren(...(lab ? [el('span', { class: 'tour-label-text', text: lab.text }), ' ', ...this._links(lab.sourceIds)] : []))
     }
 
-    // Cards (record cards, comparison bars), rebuilt only when the visible set changes.
-    const cards = activeCards(c, fs.τ)
+    const cards = activeCards(c, this.reduced ? c.duration : fs.τ)
     const key = `${c.id}:${cards.map((k) => k.key).join(',')}`
     if (this.ov.cards.dataset.key !== key) {
       this.ov.cards.dataset.key = key
       this.ov.cards.replaceChildren(...cards.map((k) => this._card(k)))
-      requestAnimationFrame(() => this.ov.cards.querySelectorAll('.cmp-fill[data-w]').forEach((b) => { b.style.width = `${b.dataset.w}%` }))
     }
 
-    // Speech bubble (Neo's words) and mouth come from the same playhead.
     this._syncBubble(fs)
+    this._syncCounter(fs)
 
-    // One contextual action at a time: beside the highlighted feature, or by Neo's dialogue.
-    // Expired actions leave the screen and the tab order.
     const hs = q('#tour-hotspot')
-    const act = this.waiting || fs.offer
-    const noGL = !globe || this.stageError
-    const showHot = !!act && !this.inspect && !(noGL && !this.waiting && act.kind === 'inspect')
-    if (hs.hidden === showHot) {
-      if (!showHot && document.activeElement === hs) q('#hud-play').focus({ preventScroll: true })
-      hs.hidden = !showHot
-      if (showHot) this.announce(`${act.aria || act.label} available.`)
-    }
+    const showHot = !!this.waiting && !this.inspect
+    if (hs.hidden === showHot) hs.hidden = !showHot
     if (showHot) {
-      const lbl = act.label
+      const w = this.waiting
+      const noGL = !globe || this.stageError
+      const lbl = noGL ? w.fallbackLabel : w.label
       if (hs.dataset.label !== lbl) {
         hs.dataset.label = lbl
-        hs.querySelector('.hotspot-label').textContent = lbl
-        hs.setAttribute('aria-label', act.aria || lbl)
+        hs.querySelector('.hotspot-label').textContent = noGL ? lbl : w.prompt.replace(/!$/, '')
+        hs.setAttribute('aria-label', lbl)
       }
       if (noGL) hs.classList.add('is-docked')
     }
+    const canInspect = !!(c.inspect && fs.τ >= (c.inspect.at ?? 0) && globe && fs.view === 'surface' && !this.stageError && !this.waiting)
+    const ib = q('#tour-inspect')
+    ib.hidden = !canInspect || !!this.inspect
+    if (canInspect && ib.textContent !== c.inspect.label) ib.textContent = c.inspect.label
     q('#tour-inspect-close').hidden = !this.inspect
-    q('#tour-inspect-close').textContent = this.inspect?.wasPlaying || this.inspect?.checkpoint ? 'Continue the tour ▶' : 'Close'
+    q('#tour-inspect-close').textContent = this.inspect?.checkpoint ? 'Continue the tour ▶' : 'Close and continue'
     q('#tour-inspect-note').hidden = !this.inspect
-    q('#stage-action').hidden = !this.inspect
+    q('#stage-action').hidden = ib.hidden && !this.inspect
     this.root.classList.toggle('is-inspecting', !!this.inspect)
     document.querySelector('#globe-stage').classList.toggle('is-waiting', !!this.waiting && !this.inspect)
 
@@ -771,7 +750,6 @@ export class TourController {
     this.ov.neoTag.hidden = !globe || !globe.neoView
     q('#tour-error').hidden = !this.stageError
 
-    // End-of-chapter record, inside the view.
     const end = q('#tour-end')
     const atEnd = clock.ended && t >= run.duration - 1e-3
     if (end.hidden === atEnd) {
@@ -797,13 +775,12 @@ export class TourController {
       el('button', { type: 'button', class: 'stop-btn', onclick: () => this.seek(c.start) },
         el('span', { class: 'stop-idx', 'aria-hidden': 'true', text: String(i + 1) }),
         el('span', { class: 'stop-label', text: c.title }),
-        c.checkpoint ? el('span', { class: 'stop-tap', text: c.checkpoint.required ? '👆 your turn' : '🔍 look closer' }) : null))))
+        c.checkpoint ? el('span', { class: 'stop-tap', text: '👆 your turn' }) : null))))
     this.q('#tour-end').hidden = true
     this.ov.cards.replaceChildren()
     this.ov.cards.dataset.key = ''
-    const skipped = this.tour.skipped.filter((s) => this.tour.byId.get(s.id)?.chapter === run.id)
-    this.q('#tour-skipped').replaceChildren(...skipped.map((s) => el('li', { text: `${s.id}: ${s.fallback} — ${s.reason}` })))
-    this.q('#tour-skipped-wrap').hidden = skipped.length === 0
+    this.q('#tour-counter').hidden = true
+    this.q('#tour-counter').dataset.key = ''
     const mi = this.data.missions.find((m) => m.id === run.mission)
     const plan = mi?.traversePaths.find((p) => p.kind === 'plannedDrive')
     const planDist = (plan?.distanceIds ?? []).map((id) => mi.distanceTraveled.find((d) => d.id === id)).filter(Boolean)
@@ -821,7 +798,7 @@ export class TourController {
       nb.hidden = false
       nb.textContent = next === 'outro' ? 'Finish the expedition ▶' : `Next rover: ${nextCh?.title ?? ''} ▶`
     }
-    this.q('#tour-end-replay').textContent = run.id === 'outro' ? 'Hear the closing again' : 'Replay chapter'
+    this.q('#tour-end-replay').textContent = run.id === 'outro' ? 'Hear the conclusion again' : 'Replay chapter'
     this.q('#tour-end').querySelector('button:not([hidden])')?.focus({ preventScroll: true })
     this.announce(`${this.q('#tour-end-title').textContent}. ${nb.hidden ? '' : nb.textContent.replace(' ▶', '') + ', or '}explore the globe.`)
   }
@@ -847,17 +824,26 @@ export class TourController {
 
   _card(k) {
     const src = el('p', { class: 'card-src' }, ...this._links(k.sourceIds))
-    if (k.bars) {
-      return el('section', { class: 'tour-card is-compare', 'aria-label': k.title },
-        el('h3', { text: k.title }),
-        el('ul', { class: 'cmp' }, k.bars.map((b) => {
-          const fill = el('span', { class: 'cmp-fill', 'data-w': b.pct.toFixed(2) })
-          if (this.reduced) fill.style.width = `${b.pct.toFixed(2)}%`
-          return el('li', {}, el('span', { class: 'cmp-name', text: b.name }), el('span', { class: 'cmp-track', 'aria-hidden': 'true' }, fill), el('span', { class: 'cmp-val num', text: b.value }))
-        })), src)
+    const cls = `tour-card${k.emphasis ? ' is-date' : ''}${k.figure ? ' is-figure' : ''}${k.montage ? ' is-montage' : ''}`
+    const body = []
+    if (k.figure && FIGURES[k.figure]) {
+      const fig = el('div', { class: 'card-figure' })
+      fig.innerHTML = FIGURES[k.figure] // static, local markup
+      body.push(fig)
     }
-    return el('section', { class: `tour-card${k.emphasis ? ' is-date' : ''}` },
-      k.title ? el('h3', { text: k.title }) : null, el('p', { class: 'card-text', text: k.text }), src)
+    if (k.montage) {
+      body.push(el('ul', { class: 'card-montage' }, k.montage.map((m) => {
+        const img = this.assets.roverImages?.[m.mission]?.[0]
+        return el('li', {},
+          img ? el('img', { src: resolveLocal(img.src), alt: img.alt, loading: 'lazy', decoding: 'async' }) : el('span', { class: 'card-montage-ph', text: m.name }),
+          el('span', { class: 'card-montage-name', text: m.name }),
+          el('span', { class: 'card-montage-note', text: m.text }),
+          img && /concept/i.test(img.caption || '') ? el('span', { class: 'card-montage-note', text: 'Artist’s concept' }) : null)
+      })))
+    }
+    if (k.text) body.push(el('p', { class: 'card-text', text: k.text }))
+    if (k.items) body.push(el('ul', { class: 'card-items' }, k.items.map((x) => el('li', { text: x }))))
+    return el('section', { class: cls }, k.title ? el('h3', { text: k.title }) : null, ...body, src)
   }
 
   _links(ids) {
